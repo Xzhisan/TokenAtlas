@@ -60,4 +60,8 @@ python3 work/verify.py
 python3 work/verify_accounts.py
 ```
 
-测试使用临时生成的数据。第三方图标和 Zstandard 分别保留各自的许可。[图标许可](work/src/marks/LICENSE.txt) · [Zstandard 许可](work/third-party/Zstandard-LICENSE.txt)
+测试使用临时生成的数据。
+
+## 许可证
+
+TokenAtlas 的项目代码采用 [MIT 许可证](LICENSE)。使用或分发时请保留版权和许可声明。第三方图标和 Zstandard 保留各自的许可。[图标许可](work/src/marks/LICENSE.txt) · [Zstandard 许可](work/third-party/Zstandard-LICENSE.txt)
