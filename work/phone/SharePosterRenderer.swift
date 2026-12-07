@@ -57,7 +57,8 @@ private final class PosterPage {
     let kind: PosterKind
     let accent: PosterInk
     let left: CGFloat = 72, right: CGFloat = 1008
-    let width: CGFloat = 1080, height: CGFloat = 1440
+    let width: CGFloat = 1080
+    let height: CGFloat
     let palette: [PosterInk]
     private let exactFormatter: NumberFormatter = {
         let format = NumberFormatter()
@@ -71,12 +72,15 @@ private final class PosterPage {
     }()
 
     init?(report: PosterReport, kind: PosterKind) {
+        let pixelsHigh = kind == .overview ? 4800 : 1440
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let ctx = CGContext(data: nil, width: 1080, height: 1440, bitsPerComponent: 8,
+              let ctx = CGContext(data: nil, width: 1080, height: pixelsHigh, bitsPerComponent: 8,
                                   bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { return nil }
+        height = CGFloat(pixelsHigh)
         self.report = report; self.kind = kind; context = ctx
         switch kind {
+        case .overview: accent = .amber
         case .journey, .daily: accent = .cyan
         case .heatmap, .streak: accent = .olive
         case .models, .dailyModels: accent = .lilac
@@ -188,8 +192,9 @@ private final class PosterPage {
         label(localDay ? date(report.selectedDay) : date(report.asOfDay), 630, 83, 32, ink: .quiet,
               font: "AvenirNext-DemiBold", maxWidth: 378, align: 1)
         rule(left, 153, right, 153)
-        label(kind.title, left-2, 196, 81, font: "PingFangSC-Semibold")
+        if kind != .overview { label(kind.title, left-2, 196, 81, font: "PingFangSC-Semibold") }
         switch kind {
+        case .overview: overview(code: code); return
         case .journey: journey()
         case .heatmap: heatmap()
         case .models: models(selected: false)
@@ -222,10 +227,14 @@ private final class PosterPage {
         rule(left, 1210, right, 1210)
         label("TokenAtlas", left, 1255, 46, font: "AvenirNext-Bold", maxWidth: 600)
         label("扫码查看 GitHub 开源项目", left, 1324, 31, ink: .quiet, maxWidth: 650)
-        let module = floor(210 / CGFloat(code.width + 8))
+        drawQR(code, top: 1230, maxSide: 210)
+    }
+
+    private func drawQR(_ code: CGImage, top: CGFloat, maxSide: CGFloat) {
+        let module = floor(maxSide / CGFloat(code.width + 8))
         let side = module * CGFloat(code.width)
         let outer = side + 8 * module
-        let qrBox = CGRect(x: right-outer, y: 1230, width: outer, height: outer)
+        let qrBox = CGRect(x: right-outer, y: top, width: outer, height: outer)
         fill(qrBox, .white)
         let dest = qrBox.insetBy(dx: 4*module, dy: 4*module)
         context.saveGState()
@@ -471,5 +480,263 @@ private final class PosterPage {
              compact(known) + " Token 有读写明细  ·  总计 " + compact(report.lifetime))
         chartTitle("Token 构成", "累计用量")
         donut(rows, total: report.lifetime, center: "构成", empty: "暂无 Token 构成明细")
+    }
+}
+
+private extension PosterPage {
+    // A continuous editorial layout. The historical plots and captions share
+    // the same covered date range even when a phone only has part of the ledger.
+    func overview(code: CGImage) {
+        overviewOpening()
+        overviewSources()
+        overviewModels()
+        overviewPeaks()
+        overviewRhythm()
+        overviewRecent()
+        overviewFooter(code)
+    }
+
+    func section(_ title: String, at y: CGFloat, note: String) {
+        rule(left,y,right,y)
+        label(title,left,y+32,54,font:"PingFangSC-Semibold",maxWidth:545)
+        label(note,620,y+58,29,ink:.quiet,maxWidth:right-620,align:1)
+    }
+
+    func percentFraction(_ fraction: Double?) -> String {
+        guard let fraction, fraction.isFinite else { return "—" }
+        if fraction > 0 && fraction < 0.001 { return "<0.1%" }
+        return String(format:"%.1f%%",locale:Locale(identifier:"en_US_POSIX"),100*fraction)
+            .replacingOccurrences(of:".0%",with:"%")
+    }
+
+    func overviewOpening() {
+        label("我的 AI 使用报告",left-3,198,87,font:"PingFangSC-Semibold",minScale:0.75)
+        let interval = report.firstDay == nil ? "截至 " + date(report.asOfDay) : range
+        label(interval + "   ·   " + scope,left,320,31,ink:.quiet)
+        label("累计消耗 · Token",left,418,36,ink:.amber)
+        label(compact(report.lifetime),left-6,465,130,font:"AvenirNext-Bold",minScale:0.62)
+        label(exact(report.lifetime) + " Token",left,645,34,ink:.quiet,font:"AvenirNext-DemiBold")
+
+        let title = report.historyComplete ? "从零开始的累计曲线" : "已同步区间的累计曲线"
+        label(title,left,731,36,font:"PingFangSC-Semibold",maxWidth:565)
+        label(report.historyComplete ? "记录跨度 " + String(report.elapsedDays) + " 天" : "区间 " + compact(report.coveredTotal) + " Token",
+              600,734,30,ink:.cyan,maxWidth:right-600,align:1)
+        let graph = CGRect(x:left+4,y:804,width:right-left-8,height:128)
+        if report.coveredTotal > 0, let first = report.firstDay {
+            var counter: Int64 = 0
+            let values = [Int64(0)] + report.days.map { counter += $0.tokens; return counter }
+            overviewCurve(values, in: graph)
+            label(date(first),left,951,28,ink:.quiet,maxWidth:330)
+            label(date(report.asOfDay),right-325,951,28,ink:.quiet,maxWidth:325,align:1)
+            if let last = report.overview.milestones.last {
+                label(date(last.day) + "   累计首次达到 " + compact(last.tokens) + " Token",left,1013,30,ink:.amber)
+            }
+        } else {
+            rule(graph.minX,graph.maxY,graph.maxX,graph.maxY)
+            label("等待第一份逐日用量记录",left,851,34,ink:.quiet,maxWidth:right-left,align:0.5)
+        }
+    }
+
+    func overviewCurve(_ values: [Int64], in rect: CGRect) {
+        guard let high = values.last, high > 0, values.count > 1 else { return }
+        for part: CGFloat in [0,0.5,1] {
+            let y = rect.maxY-part*rect.height
+            rule(rect.minX,y,rect.maxX,y,.line,weight:1)
+        }
+        let path = CGMutablePath()
+        for (i,value) in values.enumerated() {
+            let p = CGPoint(x:rect.minX+CGFloat(i)*rect.width/CGFloat(values.count-1),
+                            y:rect.maxY-CGFloat(Double(value)/Double(high))*rect.height)
+            if i == 0 { path.move(to:p) } else { path.addLine(to:p) }
+        }
+        let area = CGMutablePath()
+        area.addPath(path); area.addLine(to:CGPoint(x:rect.maxX,y:rect.maxY)); area.closeSubpath()
+        context.saveGState()
+        context.addPath(area); context.clip()
+        if let grad = CGGradient(colorsSpace:CGColorSpaceCreateDeviceRGB(),
+                                 colors:[PosterInk.cyan.cg(0.34),PosterInk.cyan.cg(0.03)] as CFArray,locations:[0,1]) {
+            context.drawLinearGradient(grad,start:CGPoint(x:rect.midX,y:rect.minY),
+                                       end:CGPoint(x:rect.midX,y:rect.maxY),options:[])
+        }
+        context.restoreGState()
+        context.setLineWidth(6); context.setStrokeColor(PosterInk.cyan.cg()); context.addPath(path); context.strokePath()
+        dot(rect.maxX,rect.minY,10,.base); dot(rect.maxX,rect.minY,7,.cyan)
+    }
+
+    func overviewSources() {
+        section("用量来自哪里",at:1090,note:"\(report.sources.count) 个来源")
+        let codex = report.overview.codexTokens
+        label(report.historyComplete ? "Codex 累计用量" : "Codex 已同步用量",left,1225,35,ink:.cyan)
+        label(compact(codex),left-2,1270,76,font:"AvenirNext-DemiBold",maxWidth:560)
+        label(report.historyComplete ? "占累计用量" : "占已同步用量",626,1225,31,ink:.quiet,maxWidth:382,align:1)
+        label(percent(codex,report.coveredTotal),630,1275,65,ink:.cyan,font:"AvenirNext-DemiBold",maxWidth:378,align:1)
+
+        var ordered = report.sources.filter { $0.label == "Codex" }
+        ordered += report.sources.filter { $0.label != "Codex" }
+        var visible = Array(ordered.prefix(4))
+        if ordered.count > 4 {
+            visible = Array(ordered.prefix(3))
+            visible.append(PosterItem(label:"其他来源",tokens:ordered.dropFirst(3).reduce(0) { $0+$1.tokens }))
+        }
+        let colors: [PosterInk] = [.cyan,.amber,.blue,.quiet]
+        strip(visible,total:report.coveredTotal,colors:colors,at:1410)
+        if visible.isEmpty { label("尚未记录来源用量",left,1475,32,ink:.quiet); return }
+        for (i,source) in visible.enumerated() {
+            let x = left + CGFloat(i%2)*487, y: CGFloat = 1471 + CGFloat(i/2)*72
+            dot(x+8,y+19,7,colors[i])
+            label(source.label,x+28,y,31,maxWidth:244)
+            label(compact(source.tokens),x+270,y,31,ink:.quiet,maxWidth:175,align:1)
+        }
+    }
+
+    func strip(_ rows: [PosterItem], total: Int64, colors: [PosterInk], at y: CGFloat) {
+        let track = CGRect(x:left,y:y,width:right-left,height:26)
+        fill(track,.panel,radius:8)
+        guard total > 0 else { return }
+        var sum: Int64 = 0
+        context.saveGState()
+        context.addPath(CGPath(roundedRect:track,cornerWidth:8,cornerHeight:8,transform:nil)); context.clip()
+        for (i,row) in rows.enumerated() where row.tokens > 0 {
+            let start = CGFloat(Double(sum)/Double(total)); sum += row.tokens
+            let end = CGFloat(Double(sum)/Double(total))
+            context.setFillColor(colors[i % colors.count].cg())
+            context.fill(CGRect(x:left+start*track.width,y:y,width:(end-start)*track.width,height:track.height))
+        }
+        context.restoreGState()
+    }
+
+    func overviewModels() {
+        let data = report.overview
+        section("模型偏好",at:1648,note:"\(data.identifiedModelCount) 个可识别模型")
+        let a = data.volumeLeader, b = data.frequencyLeader
+        let sharedLeader = a != nil && a?.model == b?.model
+        if sharedLeader, let leader = a {
+            label("用量和使用天数双双居首",left,1780,32,ink:.amber)
+            label(leader.model,left,1831,76,font:"AvenirNext-DemiBold",minScale:0.60)
+            label("累计 " + compact(leader.tokens) + " Token",left,1942,35,ink:.amber,maxWidth:480)
+            label("活跃 " + String(leader.days) + " 天",572,1942,35,ink:.cyan,maxWidth:right-572)
+        } else {
+            overviewMetric(x:left,y:1780,w:442,caption:"累计 Token 最多",value:a?.model ?? "—",
+                           detail:a.map { compact($0.tokens) + " Token" } ?? "暂无模型明细",ink:.amber)
+            rule(535,1792,535,1999)
+            overviewMetric(x:567,y:1780,w:441,caption:"使用天数最多",value:b?.model ?? "—",
+                           detail:b.map { "\($0.days) 个活跃日" } ?? "暂无模型明细",ink:.cyan)
+        }
+        label("同一天跨来源使用同一模型，按一天计算。",left,2029,30,ink:.quiet)
+        label(sharedLeader ? "其他已识别模型的用量" : "已识别模型用量排行",left,2111,34,font:"PingFangSC-Semibold",maxWidth:530)
+        label("不含自动审核、路由及未注明模型",510,2117,26,ink:.quiet,maxWidth:right-510,align:1)
+        let ranking = Array(data.modelRanking.dropFirst(sharedLeader ? 1 : 0).prefix(3))
+        guard let first = ranking.first, first.tokens > 0 else {
+            label(sharedLeader ? "已识别用量均来自上方模型" : "暂无可排行的模型",left,2210,32,ink:.quiet); return
+        }
+        for (i,row) in ranking.enumerated() {
+            let y = 2177 + CGFloat(i)*80
+            label(row.model,left,y,35,maxWidth:480)
+            label(compact(row.tokens) + "   ·   " + String(row.days) + " 天",560,y+3,31,ink:.quiet,maxWidth:448,align:1)
+            let w = (right-left)*CGFloat(Double(row.tokens)/Double(first.tokens))
+            fill(CGRect(x:left,y:y+53,width:right-left,height:7),.panel,radius:3)
+            fill(CGRect(x:left,y:y+53,width:max(2,w),height:7),.amber,radius:3,alpha:i==0 ? 1 : 0.70)
+        }
+    }
+
+    func overviewMetric(x:CGFloat,y:CGFloat,w:CGFloat,caption:String,value:String,detail:String,ink:PosterInk) {
+        label(caption,x,y,32,ink:ink,maxWidth:w)
+        label(value,x,y+57,64,font:"AvenirNext-DemiBold",maxWidth:w,minScale:0.54)
+        label(detail,x,y+151,32,ink:.quiet,maxWidth:w,minScale:0.80)
+    }
+
+    func overviewPeaks() {
+        section("高峰时刻",at:2450,note:scope)
+        let peak = report.peaks.first, model = report.overview.modelPeak
+        overviewMetric(x:left,y:2577,w:442,caption:"单日总峰值 · Token",value:peak.map { compact($0.tokens) } ?? "—",
+                       detail:peak.map { date($0.day) } ?? "暂无单日用量",ink:.amber)
+        rule(535,2589,535,2794)
+        overviewMetric(x:567,y:2577,w:441,caption:"单模型日峰值 · Token",value:model.map { compact($0.tokens) } ?? "—",
+                       detail:model.map { $0.model } ?? "暂无可识别模型",ink:.cyan)
+        if let model { label(date(model.day),567,2768,26,ink:.quiet,maxWidth:441) }
+        let days = report.days
+        label("每日用量的起伏",left,2844,35,font:"PingFangSC-Semibold",maxWidth:560)
+        let count = min(days.count,78)
+        let annotation = days.count > count ? "按时间分段，取段内最高日" : "每柱一天"
+        label(annotation,600,2849,28,ink:.quiet,maxWidth:408,align:1)
+        let foot: CGFloat = 3050
+        rule(left,foot,right,foot)
+        guard count > 0, let maximum = peak?.tokens, maximum > 0 else {
+            label("暂无可绘制的高峰记录",left,2933,32,ink:.quiet); return
+        }
+        for i in 0..<count {
+            let begin = i*days.count/count, end = (i+1)*days.count/count
+            let maxDay = days[begin..<end].map(\.tokens).max() ?? 0
+            let pitch = (right-left)/CGFloat(count)
+            barColumn(maxDay,maxValue:maximum,x:left+CGFloat(i)*pitch,foot:foot,w:min(72,pitch*0.76),h:130,
+                      color:maxDay == maximum ? .amber : .cyan)
+        }
+        label(short(days[0].day),left,3062,26,ink:.quiet,maxWidth:235)
+        label(short(days[days.count-1].day),right-235,3062,26,ink:.quiet,maxWidth:235,align:1)
+        if let concentration = report.overview.topFiveDayShare {
+            let n = min(5,report.activeDays)
+            label("用量最高的 " + String(n) + " 天，合计占区间用量 " + percentFraction(concentration),
+                  left,3122,31,ink:.light)
+        }
+    }
+
+    func overviewRhythm() {
+        section("使用节奏",at:3220,note:"记录跨度 \(report.elapsedDays) 天")
+        let data = report.overview
+        label("最长连续使用",left,3363,35,ink:.amber,maxWidth:403)
+        label(String(report.longestStreak) + " 天",left-2,3412,89,font:"AvenirNext-DemiBold",maxWidth:421)
+        let period = data.longestRun.map { date($0.start) + " — " + date($0.end) } ?? "尚无连续使用记录"
+        label(period,left,3536,31,ink:.quiet,maxWidth:right-left)
+        rule(555,3371,555,3519)
+        label("当前连续",599,3367,31,ink:.quiet,maxWidth:374)
+        label(String(report.currentStreak) + " 天",599,3426,60,font:"AvenirNext-DemiBold",maxWidth:374)
+        rule(left,3616,right,3616)
+        let values = [(String(report.activeDays)+" 天","累计活跃"),
+                      (percentFraction(data.activeRate),"活跃日占比"),
+                      (data.medianActiveTokens.map(compact) ?? "—","活跃日用量中位数")]
+        let column = (right-left)/3
+        for (i,pair) in values.enumerated() {
+            let x=left+CGFloat(i)*column
+            label(pair.0,x,3659,47,ink:i==1 ? .cyan : .light,font:"AvenirNext-DemiBold",maxWidth:column-14)
+            label(pair.1,x,3731,29,ink:.quiet,maxWidth:column-14)
+        }
+        if let mean = data.meanActiveTokens {
+            label("活跃日平均使用 " + compact(mean) + " Token。",left,3820,31,ink:.quiet)
+        }
+    }
+
+    func overviewRecent() {
+        section("最近七天",at:3932,note:"截至 " + date(report.asOfDay))
+        label(compact(report.recentWeekTotal),left,4053,70,font:"AvenirNext-DemiBold",maxWidth:460)
+        label(report.historyComplete ? "近七天用量（含今天）" : "已同步的近七天用量",left,4146,29,ink:.quiet,maxWidth:420)
+        let old = report.previousWeekTotal
+        let comparison: String
+        if !report.weekComparisonAvailable { comparison = "两段日期明细未齐" }
+        else if old == 0 { comparison = "上个七天已记录 0 Token" }
+        else {
+            let delta = (Double(report.recentWeekTotal)/Double(old)-1)*100
+            comparison = String(format:"较前七天 %+.1f%%",locale:Locale(identifier:"en_US_POSIX"),delta)
+        }
+        label(comparison,520,4084,36,ink:.cyan,maxWidth:right-520,align:1)
+        label("今天的用量截至快照时刻",520,4146,27,ink:.quiet,maxWidth:right-520,align:1)
+        label("累计 Token 构成",left,4229,33,font:"PingFangSC-Semibold",maxWidth:490)
+        let palette: [PosterInk] = [.amber,.cyan,.blue,.quiet]
+        strip(report.tokenParts,total:report.lifetime,colors:palette,at:4291)
+        let slots = (right-left)/4
+        for (i,part) in report.tokenParts.prefix(4).enumerated() {
+            let x=left+CGFloat(i)*slots
+            dot(x+6,4351,6,palette[i])
+            label(part.label,x+23,4334,26,ink:.quiet,maxWidth:slots-23)
+            label(percent(part.tokens,report.lifetime),x+23,4375,34,font:"AvenirNext-DemiBold",maxWidth:slots-23)
+        }
+    }
+
+    func overviewFooter(_ code: CGImage) {
+        rule(left,4464,right,4464)
+        label("TokenAtlas",left,4527,54,font:"AvenirNext-Bold",maxWidth:610)
+        label("github.com/Xzhisan/TokenAtlas",left,4620,35,ink:.cyan,font:"AvenirNext-DemiBold",maxWidth:605)
+        let coverage = report.hasUnmeteredActivity ? "仅含已确认的 Token · UTC+8" : "本机已计量用量 · UTC+8"
+        label(coverage,left,4692,27,ink:.quiet,maxWidth:590)
+        drawQR(code,top:4490,maxSide:285)
     }
 }

@@ -26,6 +26,14 @@ import Foundation
         precondition(report.models.first == PosterItem(label:"GPT 6.2 Sol", tokens:350))
         precondition(report.selectedModels.first == PosterItem(label:"GPT 6.2 Sol", tokens:70))
         precondition(report.sources.first == PosterItem(label:"Codex", tokens:500))
+        let stats = report.overview
+        precondition(stats.codexTokens == 500 && stats.identifiedModelCount == 2)
+        precondition(stats.volumeLeader == PosterModelRecord(model:"GPT 6.2 Sol", tokens:350, days:5))
+        precondition(stats.frequencyLeader == stats.volumeLeader && stats.modelRanking[0] == stats.volumeLeader)
+        precondition(stats.modelPeak == PosterModelPeak(model:"GPT 6.2 Sol", day:"2026-11-30", tokens:70))
+        precondition(stats.longestRun == PosterStreakRange(start:"2026-12-06", end:"2026-12-08", days:3))
+        precondition(stats.meanActiveTokens == 102 && stats.medianActiveTokens == 113)
+        precondition(stats.activeRate == 6.0/14.0 && stats.topFiveDayShare == 585.0/610.0)
         precondition(report.models.reduce(0) { $0 + $1.tokens } == 610)
         precondition(report.tokenParts.map(\.tokens) == [150,150,100,210])
         precondition(!report.models.contains { $0.label.contains("private") } &&
@@ -41,7 +49,37 @@ import Foundation
         let empty = PosterReport(updated:updated, lifetime:0, records:[:], fullHistory:true, unmeteredDays:[])
         precondition(empty.days.isEmpty && empty.firstDay == nil && empty.elapsedDays == 0 && empty.currentStreak == 0)
         precondition(empty.selectedTotal == 0 && empty.selectedDay == "2026-12-08")
-        precondition(PosterKind.allCases.count == 10 && Set(PosterKind.allCases.map(\.title)).count == 10)
-        print("Verified UTC+8 dates, inclusive history, gap filling, rankings, peaks, weekly totals, streaks, token composition, sharing privacy and older snapshots.")
+        precondition(empty.overview.volumeLeader == nil && empty.overview.medianActiveTokens == nil && empty.overview.activeRate == nil)
+        func call(_ name: String, _ amount: Int64, provider: String = "codex") -> PosterSourceInput {
+            PosterSourceInput(provider:provider, total:amount, models:[PosterItem(label:name, tokens:amount)], parts:nil)
+        }
+        let duplicateModel = ["2026-12-01":[call("GPT 6.2 Sol",600_000),call("gpt-6.2-sol",600_000,provider:"openai")],
+                              "2026-12-02":[call("GPT 6.2 Sol",5),call("Codex Auto Review",12_000_000)],
+                              "2026-12-07":[call("GPT Auto",15_000_000),call("private-deployment",20_000_000)],
+                              "2026-12-08":[call("Gemini 4 Neon",2_000_000,provider:"anti")]]
+        let reconciled = PosterReport(updated:updated, lifetime:50_200_005, records:duplicateModel, fullHistory:true, unmeteredDays:[])
+        precondition(reconciled.historyComplete)
+        precondition(reconciled.overview.volumeLeader == PosterModelRecord(model:"Gemini 4 Neon", tokens:2_000_000, days:1))
+        precondition(reconciled.overview.frequencyLeader == PosterModelRecord(model:"GPT 6.2 Sol", tokens:1_200_005, days:2))
+        precondition(reconciled.overview.modelRanking.count == 2 && reconciled.overview.identifiedModelCount == 2)
+        precondition(reconciled.overview.modelPeak == PosterModelPeak(model:"Gemini 4 Neon", day:"2026-12-08", tokens:2_000_000))
+        precondition(reconciled.overview.longestRun == PosterStreakRange(start:"2026-12-01",end:"2026-12-02",days:2))
+        precondition(reconciled.overview.milestones == [PosterMilestone(day:"2026-12-01",tokens:1_000_000),
+                                                       PosterMilestone(day:"2026-12-02",tokens:10_000_000),
+                                                       PosterMilestone(day:"2026-12-08",tokens:50_000_000)])
+        precondition(reconciled.overview.latestMilestone == PosterMilestone(day:"2026-12-08", tokens:50_000_000))
+        let partial = PosterReport(updated:updated, lifetime:80_000_000, records:duplicateModel, fullHistory:false, unmeteredDays:[])
+        precondition(partial.overview.milestones.isEmpty && partial.coveredTotal == reconciled.coveredTotal)
+        let ties = PosterReport(updated:updated, lifetime:3_000_000, records:[
+            "2026-12-01":[call("GPT 6.2 Sol",500_000),call("gpt-6.2-sol",500_000,provider:"openai"),
+                          call("Gemini 4 Neon",1_000_000,provider:"anti")],
+            "2026-12-03":[call("GPT 6.2 Sol",1_000_000)]], fullHistory:true, unmeteredDays:[])
+        precondition(ties.overview.modelPeak == PosterModelPeak(model:"GPT 6.2 Sol", day:"2026-12-01", tokens:1_000_000))
+        precondition(ties.overview.modelRanking[0].days == 2 && ties.overview.frequencyLeader?.days == 2)
+        precondition(ties.overview.milestones.map(\.tokens) == [1_000_000,3_000_000])
+        precondition(PosterKind.allCases.first == .overview && PosterKind.overview.title == "AI 使用长报")
+        precondition(PosterKind.singles.count == 10 && !PosterKind.singles.contains(.overview))
+        precondition(Set(PosterKind.allCases.map(\.title)).count == 11)
+        print("Verified UTC+8 dates, history coverage, 11 poster formats, concrete model leaders, cross-source day deduplication, peak and streak ties, milestones, privacy and older snapshots.")
     }
 }

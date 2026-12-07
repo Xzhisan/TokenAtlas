@@ -15,8 +15,8 @@ import tempfile
 WORK = Path(__file__).resolve().parent
 SRC = WORK / "src"
 NAME = "Agent用量.app"
-VERSION = "1.11.1"
-BUILD = "41"
+VERSION = "1.12.0"
+BUILD = "42"
 MINIMUM = "14.0"
 COMMON = ["Dashboard", "UsagePanel", "Model", "Balances", "AccountTiers", "Shares"]
 

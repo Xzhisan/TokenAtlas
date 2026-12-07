@@ -52,7 +52,6 @@ enum PosterButtonLayout { case toolbar, card, phone }
     let layout: PosterButtonLayout
     let report: () -> PosterReport
 
-    @AppStorage("sharePoster.preferredKind") private var preference = PosterKind.journey.rawValue
     @State private var busy = false
     @State private var progress = ""
     @State private var completion = ""
@@ -63,7 +62,6 @@ enum PosterButtonLayout { case toolbar, card, phone }
     @State private var showFiles = false
     @State private var clearStatus: Task<Void, Never>?
 
-    private var preferred: PosterKind { PosterKind(rawValue: preference) ?? .journey }
     private var symbol: String {
         busy ? "ellipsis.circle" : completion.isEmpty ? "photo.badge.arrow.down" : "checkmark.circle.fill"
     }
@@ -71,16 +69,15 @@ enum PosterButtonLayout { case toolbar, card, phone }
         if busy { return progress }
         if !completion.isEmpty { return completion }
         switch layout {
-        case .phone: return "保存分享海报"
-        case .card: return "海报"
-        case .toolbar: return "分享图"
+        case .phone: return "保存 AI 使用长报"
+        case .card, .toolbar: return "保存长报"
         }
     }
 
     var body: some View {
         HStack(spacing: layout == .phone ? 8 : 2) {
             Button {
-                start([preferred], toPhotos: true)
+                start([.overview], toPhotos: true)
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: symbol)
@@ -90,28 +87,15 @@ enum PosterButtonLayout { case toolbar, card, phone }
                 .frame(minWidth: layout == .card ? 18 : nil, minHeight: layout == .phone ? 44 : nil)
                 .contentShape(Rectangle())
             }
-            .accessibilityLabel(busy || !completion.isEmpty ? actionLabel : "保存「"+preferred.title+"」分享图到相册")
+            .accessibilityLabel(busy || !completion.isEmpty ? actionLabel : "将完整 AI 使用长报保存到相册")
             .accessibilityIdentifier("poster.save")
-            .help("将「"+preferred.title+"」保存到照片图库")
+            .help("将当前统计生成为一张完整长图，保存到照片图库")
 
             Menu {
-                Section("选择模板并保存到相册") {
-                    ForEach(PosterKind.allCases, id: \.rawValue) { kind in
-                        Button {
-                            preference = kind.rawValue
-                            start([kind], toPhotos: true)
-                        } label: {
-                            if kind == preferred { Label(kind.title, systemImage: "checkmark") }
-                            else { Text(kind.title) }
-                        }
-                    }
-                }
-                Button("将全部 \(PosterKind.allCases.count) 张保存到相册") {
-                    start(Array(PosterKind.allCases), toPhotos: true)
-                }
+                Button("将完整长报存到文件…") { start([.overview], toPhotos: false) }
                 Divider()
-                Button("将「"+preferred.title+"」存到文件…") { start([preferred], toPhotos: false) }
-                Button("将全部海报存到文件…") { start(Array(PosterKind.allCases), toPhotos: false) }
+                Menu("单项图存入相册") { singleActions(toPhotos: true) }
+                Menu("单项图存到文件…") { singleActions(toPhotos: false) }
             } label: {
                 Image(systemName: "chevron.down")
                     .font(.system(size: layout == .phone ? 13 : 9, weight: .semibold))
@@ -120,9 +104,9 @@ enum PosterButtonLayout { case toolbar, card, phone }
             }
             .menuIndicator(.hidden)
             .menuStyle(.button)
-            .accessibilityLabel("选择分享图模板和保存方式")
+            .accessibilityLabel("其他导出方式和单项图")
             .accessibilityIdentifier("poster.options")
-            .help("选择分享模板或保存整组")
+            .help("将长报存到文件，或单独导出某项统计")
         }
         .buttonStyle(.borderless)
         .disabled(busy)
@@ -143,6 +127,16 @@ enum PosterButtonLayout { case toolbar, card, phone }
             }
             Button("关闭", role: .cancel) { }
         } message: { Text(error) }
+    }
+
+    @ViewBuilder private func singleActions(toPhotos: Bool) -> some View {
+        ForEach(PosterKind.singles) { kind in
+            Button(kind.title) { start([kind], toPhotos: toPhotos) }
+        }
+        Divider()
+        Button("保存全部 \(PosterKind.singles.count) 张单项图") {
+            start(PosterKind.singles, toPhotos: toPhotos)
+        }
     }
 
     private func start(_ kinds: [PosterKind], toPhotos: Bool) {
