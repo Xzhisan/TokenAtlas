@@ -1,16 +1,31 @@
-![TokenAtlas，适用于 Mac 和 iPhone 的 Agent 用量看板](docs/images/tokenatlas-cover.jpg)
+# TokenAtlas
 
-# 今天谁在烧 Token？
+**TokenAtlas 把 Codex、Anti-Gravity 等 Agent 的本机用量，画成一张可以分享的 AI 使用长报。** 平时在 Mac 副屏看每日 Token 和多账号额度，出门用 iPhone 小组件接着看。点一次「保存长报」，就能把这段使用历史存进相册。
 
-上午让 Codex 改代码，下午让 Anti-Gravity 跑任务。到了晚上，你还能说出哪个模型用得最多、哪个账号的额度快见底了吗？
+[![TokenAtlas 1.12 的 AI 使用长报封面，点击查看完整示例](docs/images/tokenatlas-overview-cover-v1.12.png)](docs/images/tokenatlas-overview-demo.png)
 
-**TokenAtlas** 把这些数字放在 Mac 副屏上。热力图每一格都是一天，点开就能看到当天各来源和模型用了多少 Token。离开电脑，iPhone 主屏上的小组件还能看到 Mac 最近发来的快照。
+[查看完整长图](docs/images/tokenatlas-overview-demo.png) · [复制长报文案模板](docs/usage-report-template.md) · [在自己的设备上运行](#在自己的设备上运行)
 
-![Mac 桌面看板的模拟数据示例：左侧为多账号额度，中央是 26 周热力图，下方为 14 日趋势与模型来源占比](docs/images/dashboard-demo.png)
+## 一张图读懂你的 AI 使用习惯
 
-*图中全部为虚构数据。示例日用了 8420 万 Token，Codex 占 56%，Anti-Gravity 占 32%，Cursor 占 12%。左侧 Codex 的 235% 是三个账号剩余额度之和，每个账号满额计 100%。*
+- **用量是怎么积起来的？** 沿着累计曲线看第一次跨过里程碑的日期，也能看到 Codex 和其他来源各用了多少。
+- **哪款模型用得最重，哪款用得最久？** 在这份虚构样张里，GPT 6.2 Sol 用了 86.01 亿 Token，累计第一。Gemini 4 Neon 在 157 个不同日期出现，使用天数第一。一天里从两个来源用同一模型，只算一个活跃日。
+- **哪一天创了纪录？** 全部来源加起来的单日高峰、单个模型的单日纪录各有日期。最长连续使用、活跃日中位数、近七天变化和缓存读取占比也列在同一张图里。
 
-## 看板怎么读
+Mac 主窗口和副屏卡片点 **「保存长报」**，iPhone App 点 **「保存 AI 使用长报」**，即可在本机生成一张 1080 × 4800 的 PNG。图底附项目地址和二维码。首次存入相册时，系统会请求添加照片的权限。菜单里还可以导出到文件，或选择十款单项图。首页所有示例均使用虚构数据。
+
+<details>
+<summary>展开完整分享样张</summary>
+
+<a href="docs/images/tokenatlas-overview-demo.png"><img src="docs/images/tokenatlas-overview-demo.png" width="360" alt="AI 使用长报，从累计曲线到模型偏好、连续使用和项目二维码"></a>
+
+</details>
+
+## 在桌面上看今天
+
+![Mac 副屏用量面板，含多账号额度、七档热力图、近十四天趋势和来源占比](docs/images/dashboard-demo.png)
+
+示例日合计用了 8420 万 Token，Codex 占 56%，Anti-Gravity 占 32%，Cursor 占 12%。左侧的 235% 是三个 Codex 账号剩余额度之和，每个账号满额计 100%。
 
 | 你想知道 | 在哪里看 |
 | --- | --- |
@@ -21,16 +36,6 @@
 | 出门以后怎么看？ | iPhone 提供小号和大号小组件。Mac 每小时发布快照，保留最近两份。手机可手动更新，小组件的实际刷新时间由 iOS 安排。 |
 
 七档从 100 万、500 万、1000 万、5000 万、1 亿、5 亿、10 亿 Token 起算，依次为灰、白、绿、蓝、紫、橙、红。深灰表示当天用量为 0，浅一档的灰色表示已有记录、尚未达到 100 万。彩色色块的饱和度取原色的 75%，不透明度为 70%。
-
-## 把用量做成海报
-
-在 Mac 主窗口或副屏卡片点「保存长报」，在 iPhone App 点「保存 AI 使用长报」，即可将一张完整的 PNG 长图存入相册。长报汇总记录跨度、累计 Token、模型使用频率和用量峰值等统计。第一次保存时，系统会请求添加照片的权限。旁边的菜单可将长报存到文件，也可以单独导出某款单页海报，或一次保存全部十张单页。
-
-[查看虚构数据生成的完整长报](docs/images/tokenatlas-overview-demo.png) · [复制长报文案模板，生成自己的样张](docs/usage-report-template.md)
-
-<p><img src="docs/images/tokenatlas-poster-demo.png" width="320" alt="由虚构用量生成的用量年历海报，带有稀有度图例和项目二维码"></p>
-
-十款单页模板涵盖累计里程、用量年历、最常用模型、来源占比、单日战报、当日模型、用量高峰、双周对比、连续使用和 Token 构成。示例图仅使用虚构数据。分享图只呈现统计量、日期、识别出的公开模型与来源名，以及指向项目仓库的二维码。会话标题、账号标识、私有模型别名和本机路径会被排除。
 
 ## 接入你的 Agent
 
