@@ -170,8 +170,9 @@ import Foundation
             PhoneSource(provider: "codex", name: "Codex", tokens: 750_000, models: []),
             PhoneSource(provider: "anti", name: "Anti-Gravity", tokens: 250_000, models: [])
         ])
-        precondition(legacy.rarity == .rare)
-        precondition(projection.days.last?.level == projection.days.last?.rarity.rawValue)
+        precondition(legacy.rarity == .poor)
+        precondition(UsageRarity.none.legacyLevel == 0 && UsageRarity.below.legacyLevel == 1)
+        precondition(projection.days.last?.level == projection.days.last?.rarity.legacyLevel)
         let projectedAccount = projection.quotas.first?.accounts.first
         precondition(projectedAccount?.goldCount == 2 && projectedAccount?.slot == 2 && projectedAccount?.value == 90)
         precondition(projection.lifetime == 21 && projection.days.count == 28)

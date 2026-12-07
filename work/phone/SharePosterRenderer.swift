@@ -331,25 +331,34 @@ private final class PosterPage {
     private func heatmap() {
         let displayed = Array(report.days.suffix(364))
         let active = displayed.filter { $0.tokens > 0 }.count
-        hero("图中有用量的日期", "\(active) 天", "每日一个色块  ·  颜色按当天的 Token 总量分级")
+        let tiers = UsageRarity.positive
+        let threshold = compact(UsageRarity.poor.minimumTokens)
+        hero("图中有用量的日期", "\(active) 天", "每日一个色块，单日满 " + threshold + " Token 起评级")
+        heatCell(CGRect(x: left, y: 612, width: 25, height: 20), tier: .none, radius: 3)
+        label("0 Token", left+36, 605, 24, ink: .quiet, maxWidth: 138)
+        heatCell(CGRect(x: left+186, y: 612, width: 25, height: 20), tier: .below, radius: 3)
+        label("有用量但不足 " + threshold + "，未评级", left+222, 605, 24, ink: .quiet, maxWidth: 690)
         let bounds = displayed.first.map { short($0.day) + " — " + short(displayed.last!.day) } ?? ""
         chartTitle("每日用量", bounds)
-        guard !displayed.isEmpty else { noData("还没有已计量的日期"); return }
-        drawHeat(displayed)
-        let tiers = UsageRarity.allCases
+        if displayed.isEmpty { noData("还没有已计量的日期") }
+        else { drawHeat(displayed) }
         let pitch = (right-left)/CGFloat(tiers.count)
         for (i, tier) in tiers.enumerated() {
             let x = left+CGFloat(i)*pitch
-            fill(CGRect(x: x,y: 1060,width: pitch-10,height: 12), PosterInk(tier), radius: 3)
-            label(compact(tier.minimumTokens), x, 1080, 24, ink: .quiet, maxWidth: pitch-8)
+            heatCell(CGRect(x: x, y: 1052, width: pitch-11, height: 13), tier: tier, radius: 3)
+            label(tier.name, x, 1070, 26, maxWidth: pitch-8)
+            label("≥" + compact(tier.minimumTokens), x, 1103, 24, ink: .quiet, maxWidth: pitch-8)
         }
+    }
+    private func heatCell(_ rect: CGRect, tier: UsageRarity, radius: CGFloat) {
+        fill(rect, PosterInk(tier), radius: radius, alpha: CGFloat(tier.opacity))
     }
     private func drawHeat(_ days: [PosterDay]) {
         if days.count < 8 {
             let pitch = (right-left)/7
             for (i, day) in days.enumerated() {
                 let x = left+CGFloat(i)*pitch
-                fill(CGRect(x: x,y: 813,width: pitch-10,height: 106), PosterInk(UsageRarity.forTokens(day.tokens)), radius: 9)
+                heatCell(CGRect(x: x,y: 813,width: pitch-10,height: 106), tier: .forTokens(day.tokens), radius: 9)
                 label(short(day.day), x, 938, 25, ink: .quiet, maxWidth: pitch-10, align: 0.5)
             }
             return
@@ -367,7 +376,7 @@ private final class PosterPage {
             let pos = i + offset
             let x = x0 + CGFloat(pos/7)*px, y = y0 + CGFloat(pos%7)*py
             let cell = CGRect(x: x,y: y,width: max(2,px-min(5,px*0.13)),height: 34)
-            fill(cell, PosterInk(UsageRarity.forTokens(day.tokens)), radius: min(5,px/6))
+            heatCell(cell, tier: .forTokens(day.tokens), radius: min(5,px/6))
         }
         for (n, char) in [(0,"一"),(3,"四"),(6,"日")] {
             label(char, left, y0+CGFloat(n)*py+4, 24, ink: .quiet, maxWidth: 32)

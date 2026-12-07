@@ -52,6 +52,8 @@ private struct Heatmap: View {
                 HStack(spacing:2.5) {
                     Text("无")
                     RoundedRectangle(cornerRadius:1.5).fill(UsageRarity.none.color).frame(width:8,height:5)
+                    Text("未达").padding(.leading,2)
+                    RoundedRectangle(cornerRadius:1.5).fill(UsageRarity.below.color).frame(width:8,height:5)
                     Text("少").padding(.leading,2)
                     ForEach(UsageRarity.positive) { tier in
                         RoundedRectangle(cornerRadius:1.5).fill(tier.color).frame(width:8,height:5)

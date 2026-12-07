@@ -19,11 +19,26 @@ import Foundation
         precondition(chart.heatTotals[(chart.todayIndex + 1)...].allSatisfy { $0 == 0 })
         precondition(chart.index(of: date.addingTimeInterval(-0.1)) == chart.todayIndex - 1)
         precondition(chart.index(of: chart.first.addingTimeInterval(-0.1)) == nil)
-        precondition(chart.rarities.filter { $0 != .none } == [.poor, .poor])
+        precondition(chart.rarities.filter { $0 != .none } == [.below, .below])
         precondition(UsageRarity.forTokens(.min) == .none && UsageRarity.forTokens(.max) == .mythic)
+        precondition(UsageRarity.forTokens(0) == .none && UsageRarity.forTokens(1) == .below)
+        precondition(UsageRarity.positive.map(\.minimumTokens) == [
+            1_000_000, 5_000_000, 10_000_000, 50_000_000, 100_000_000, 500_000_000, 1_000_000_000
+        ])
+        var previousTier: UsageRarity = .below
         for tier in UsageRarity.positive {
             precondition(UsageRarity.forTokens(tier.minimumTokens) == tier)
-            precondition(UsageRarity.forTokens(tier.minimumTokens - 1).rawValue == tier.rawValue - 1)
+            precondition(UsageRarity.forTokens(tier.minimumTokens - 1) == previousTier)
+            previousTier = tier
+        }
+        // Confirm the actual color channels and the independent alpha consumed by SwiftUI and CoreGraphics.
+        let sourceSaturations: [Double] = [0, 0, 0, 0, 0.67, 0.75, 0.57, 0.88, 0.87]
+        for (tier, original) in zip(UsageRarity.allCases, sourceSaturations) {
+            let channels = tier.rgb
+            let maximum = max(channels.red, channels.green, channels.blue)
+            let minimum = min(channels.red, channels.green, channels.blue)
+            precondition(abs((maximum-minimum)/maximum - original*0.75) < 0.000001)
+            precondition(tier.opacity == 0.70)
         }
         precondition(snapshot.chart(ending: date, weeks: 13).dates.count == 91)
         precondition(snapshot.chart(ending: Calendar8.day(date,1), weeks: 26) !== chart)

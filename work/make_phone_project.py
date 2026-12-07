@@ -187,7 +187,7 @@ test_target = ui_test_target('testTarget', test_name, 'Tests/FirstConnectionUITe
 common_settings = dict(SDKROOT='iphoneos', SUPPORTED_PLATFORMS='iphoneos iphonesimulator',
     SUPPORTS_MACCATALYST='NO', TARGETED_DEVICE_FAMILY='1', IPHONEOS_DEPLOYMENT_TARGET='17.0',
     SWIFT_VERSION='5.0', CLANG_ENABLE_MODULES='YES', CLANG_ENABLE_OBJC_ARC='YES',
-    ENABLE_USER_SCRIPT_SANDBOXING='YES', CURRENT_PROJECT_VERSION='40', MARKETING_VERSION='1.11.0',
+    ENABLE_USER_SCRIPT_SANDBOXING='YES', CURRENT_PROJECT_VERSION='41', MARKETING_VERSION='1.11.1',
     SWIFT_EMIT_LOC_STRINGS='YES')
 app_groups = {'com.apple.ApplicationGroups.iOS': {'enabled': 1}, 'com.apple.iCloud': {'enabled': 1}}
 project = obj('project', 'PBXProject',

@@ -707,7 +707,7 @@ extension PhoneSnapshot {
                 sources.append(PhoneSource(provider: "unknown", name: "其他来源", tokens: missing, models: []))
             }
             sources.sort { a, b in a.tokens == b.tokens ? a.provider < b.provider : a.tokens > b.tokens }
-            let level = UsageRarity.forTokens(total).rawValue
+            let level = UsageRarity.forTokens(total).legacyLevel
             days.append(PhoneDay(day: Calendar8.key(day), level: level, sources: sources))
         }
         func export(_ live: Balance) -> PhoneQuota {

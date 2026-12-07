@@ -145,7 +145,7 @@ private struct PhoneWidgetFace: View {
                                     Text(String(day.day.suffix(2))).monospacedDigit()
                                         .font(.system(size: 9, weight: .semibold))
                                         .frame(maxWidth: .infinity, minHeight: 15)
-                                        .foregroundStyle(rarity.rawValue >= UsageRarity.common.rawValue ? Color.black : PhoneInk.text)
+                                        .foregroundStyle(rarity.dateInk)
                                         .background(rarity.color, in: RoundedRectangle(cornerRadius: 3))
                                 }
                                 .accessibilityLabel(day.day + "，" + day.rarity.name + "，查看用量占比")
