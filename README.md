@@ -26,7 +26,7 @@
 
 在 Mac 主窗口或副屏卡片点「保存长报」，在 iPhone App 点「保存 AI 使用长报」，即可将一张完整的 PNG 长图存入相册。长报汇总记录跨度、累计 Token、模型使用频率和用量峰值等统计。第一次保存时，系统会请求添加照片的权限。旁边的菜单可将长报存到文件，也可以单独导出某款单页海报，或一次保存全部十张单页。
 
-[查看虚构数据生成的完整长报](docs/images/tokenatlas-overview-demo.png)
+[查看虚构数据生成的完整长报](docs/images/tokenatlas-overview-demo.png) · [复制长报文案模板，生成自己的样张](docs/usage-report-template.md)
 
 <p><img src="docs/images/tokenatlas-poster-demo.png" width="320" alt="由虚构用量生成的用量年历海报，带有稀有度图例和项目二维码"></p>
 
