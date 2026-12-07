@@ -39,7 +39,9 @@ private struct UsageFeed: TimelineProvider {
             let expiries = quotas.flatMap { quota in
                 quota.accounts.isEmpty ? [quota.reset ?? quota.observed + 7 * 86400] : quota.accounts.map(\.reset)
             }.map(Date.init(timeIntervalSince1970:)).filter { $0 > now && $0 < next }
-            let entries = ([now] + Set(expiries).sorted()).map { UsageEntry(date: $0, data: data) }
+            let samples = quotas.map { $0.accounts.map(\.observed).min() ?? $0.observed }
+            let deadlines = expiries + QuotaClock.freshnessTicks(from:now,until:next,observations:samples)
+            let entries = ([now] + Set(deadlines).sorted()).map { UsageEntry(date: $0, data: data) }
             completion(Timeline(entries: entries, policy: .after(next)))
         }
     }
@@ -75,14 +77,14 @@ private struct PhoneWidgetFace: View {
 
     private func header(_ data: PhoneSnapshot) -> some View {
         HStack(alignment: .top, spacing: 3) {
-            VStack(alignment: .leading, spacing: 1) {
+            Link(destination:PhoneLink.composition) { VStack(alignment: .leading, spacing: 1) {
                 Text("累计 Token").font(.system(size: small ? 11 : 13, weight: .medium))
                     .foregroundStyle(PhoneInk.secondary)
                 Text(PhoneFormat.tokens(data.lifetime))
                     .font(.system(size: small ? 26 : 33, weight: .bold, design: .rounded))
                     .lineLimit(1).minimumScaleFactor(0.66)
                     .accessibilityLabel("累计 \(data.lifetime) Token")
-            }
+            } }
             Spacer(minLength: 0)
             syncButton
         }
@@ -99,6 +101,7 @@ private struct PhoneWidgetFace: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(q.title + " 剩余").font(.system(size: 10)).foregroundStyle(PhoneInk.secondary).lineLimit(1)
                         Text(PhoneFormat.amount(q.value, unit: q.unit)).font(.system(size: 15, weight: .semibold, design: .rounded))
+                        if q.unit=="%" { Text(q.caption(at:entry.date)).font(.system(size:9)).lineLimit(1) }
                     }
                     Spacer(minLength: 0)
                     if quotas.count > 1 { Text("+\(quotas.count - 1)").font(.caption2).foregroundStyle(PhoneInk.secondary) }
@@ -119,7 +122,7 @@ private struct PhoneWidgetFace: View {
                 .accessibilityLabel("Mac 更新于 \(Date(timeIntervalSince1970: data.updated).formatted())")
             Spacer(minLength: 0)
             if data.leaderboardDay == PhoneFormat.dayKey(entry.date), let rank = data.leaderboardRank {
-                Text("榜 #\(rank)").foregroundStyle(PhoneInk.heat[4])
+                Text("榜 #\(rank)").foregroundStyle(Color(red: 0.94, green: 0.85, blue: 0.51))
             }
         }.font(.system(size: 10, weight: .medium)).foregroundStyle(PhoneInk.secondary)
     }
@@ -138,13 +141,14 @@ private struct PhoneWidgetFace: View {
                         GridRow {
                             ForEach(days[start..<min(start + 7, days.count)], id: \.day) { day in
                                 Link(destination: PhoneLink.day(day.day)) {
+                                    let rarity = day.rarity
                                     Text(String(day.day.suffix(2))).monospacedDigit()
                                         .font(.system(size: 9, weight: .semibold))
                                         .frame(maxWidth: .infinity, minHeight: 15)
-                                        .foregroundStyle(day.level >= 2 ? PhoneInk.background : PhoneInk.text)
-                                        .background(PhoneInk.heat[max(0, min(4, day.level))], in: RoundedRectangle(cornerRadius: 3))
+                                        .foregroundStyle(rarity.rawValue >= UsageRarity.common.rawValue ? Color.black : PhoneInk.text)
+                                        .background(rarity.color, in: RoundedRectangle(cornerRadius: 3))
                                 }
-                                .accessibilityLabel(day.day + "，查看用量占比")
+                                .accessibilityLabel(day.day + "，" + day.rarity.name + "，查看用量占比")
                             }
                         }
                     }
@@ -168,6 +172,7 @@ private struct PhoneWidgetFace: View {
                                 Text(PhoneFormat.amount(q.value, unit: q.unit)).font(.caption.bold()).monospacedDigit()
                                 PhoneQuotaGlyph(quota: q, style: data.quotaStyle).frame(width: 34, height: 34)
                                 Text(q.title).font(.system(size: 10)).foregroundStyle(PhoneInk.secondary).lineLimit(1)
+                                if q.unit=="%" { Text(q.caption(at:entry.date)).font(.system(size:9)).foregroundStyle(PhoneInk.secondary).lineLimit(1) }
                             }
                             .frame(maxWidth: .infinity)
                             .accessibilityElement(children: .combine)

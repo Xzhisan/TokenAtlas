@@ -13,28 +13,49 @@ private extension NSScreen {
 }
 
 @MainActor private final class DesktopModel: ObservableObject {
-    @Published var snapshot = Snapshot.read()
-    @Published var quotaStyle=QuotaStyle.read()
+    @Published var snapshot: Snapshot?
+    @Published var quotaStyle = QuotaStyle.sectors
     @Published var day: Date?
     @Published var agent: PlatformID?
+    @Published var checkingQuotas = false
     @Published var now = Date()
     @Published var floating = UserDefaults.standard.bool(forKey: "alwaysOnTop")
+    private var reading = false
+    private var readAgain = false
     func update() {
-        let style=QuotaStyle.read();if style != quotaStyle {quotaStyle=style}
-        now = Date()
-        if let new = Snapshot.read(), new.updated != snapshot?.updated { snapshot = new }
+        if reading { readAgain = true; return }
+        reading = true
+        Task {
+            repeat {
+                readAgain = false
+                let (new, style) = await Task.detached(priority: .userInitiated) {
+                    (Snapshot.read(), QuotaStyle.read())
+                }.value
+                if let new, new.updated != snapshot?.updated { snapshot = new }
+                if style != quotaStyle { quotaStyle = style }
+                now = Date()
+            } while readAgain
+            reading = false
+        }
     }
 }
 
 private struct DesktopFace: View {
+    @State private var usage = UsagePanelState()
     @ObservedObject var model: DesktopModel
     let changeLayer: () -> Void
     let openDetails: () -> Void
+    let refreshQuotas: () -> Void
     var body: some View {
         Group {
             if let s = model.snapshot {
                 Dashboard(snapshot: s, now: model.now, selected: model.day ?? model.now, wide: true,
-                          pick: { model.day = Calendar8.clock.isDate($0,inSameDayAs:model.now) ? nil : $0 }, agent: model.agent, focus: { model.agent = $0 },quotaStyle:model.quotaStyle)
+                          pick: { model.day = Calendar8.clock.isDate($0,inSameDayAs:model.now) ? nil : $0 }, agent: model.agent, focus: { model.agent = $0 },quotaStyle:model.quotaStyle,refreshQuotas:refreshQuotas,checkingQuotas:model.checkingQuotas,
+                          footerAccessory: {
+                              AnyView(SharePosterControls(layout: .card) {
+                                  PosterReport(snapshot: s, selectedDay: Calendar8.key(model.day ?? model.now))
+                              })
+                          }, usage:$usage)
             } else { Waiting() }
         }
         .padding(18)
@@ -44,7 +65,8 @@ private struct DesktopFace: View {
         .preferredColorScheme(.dark)
         .onReceive(DistributedNotificationCenter.default().publisher(for:QuotaStyle.changed).receive(on:RunLoop.main)){_ in model.update()}
         .contextMenu {
-            Button("回到今天") { model.day = nil; model.agent = nil }
+            Button("立即刷新额度", action: refreshQuotas)
+            Button("回到今天") { model.day = nil; model.agent = nil; usage.setCumulative(false) }
             Button("打开用量明细", action: openDetails)
             Button("设置…") { if let u=URL(string:"tokenatlas://settings"){NSWorkspace.shared.open(u)} }
             Button("排行榜") { if let u=URL(string:"tokenatlas://leaderboard"){NSWorkspace.shared.open(u)} }
@@ -64,28 +86,38 @@ private struct DesktopFace: View {
     private var refreshInFlight=false
     private var lastAttempt=Date.distantPast
 
-    private func refreshIfDue() {
+    private var pendingQuotaRefresh = false
+    private func refreshIfDue(forceQuotas: Bool = false) {
         let now=Date()
-        guard panel?.isVisible == true, !refreshInFlight, now.timeIntervalSince(lastAttempt)>=60,
-              now.timeIntervalSince1970-(model.snapshot?.updated ?? 0)>=58 else{return}
+        if refreshInFlight {
+            if forceQuotas { model.checkingQuotas = true }
+            pendingQuotaRefresh = pendingQuotaRefresh || forceQuotas
+            return
+        }
+        let due = now.timeIntervalSince(lastAttempt) >= 60 && now.timeIntervalSince1970 - (model.snapshot?.updated ?? 0) >= 58
+        guard panel?.isVisible == true, forceQuotas || due else { return }
         let host=Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("MacOS/TokenAtlas")
         guard FileManager.default.isExecutableFile(atPath:host.path) else{return}
+        model.checkingQuotas = forceQuotas
         lastAttempt=now; refreshInFlight=true
         Task {
             _ = await Task.detached(priority:.utility) {
-                let p=Process();p.executableURL=host;p.arguments=["--hourly-refresh"]
+                let p=Process();p.executableURL=host;p.arguments=[forceQuotas ? "--refresh-quotas" : "--hourly-refresh"]
                 do {try p.run();p.waitUntilExit()}catch {}
             }.value
             refreshInFlight=false;model.update()
+            if pendingQuotaRefresh {
+                pendingQuotaRefresh=false
+                refreshIfDue(forceQuotas:true)
+            } else { model.checkingQuotas = false }
         }
     }
     private var placementCheck: DispatchWorkItem?
-    private var targetDisplay = ""
-    private var expectedSize = NSSize.zero
     private let stateFile = Snapshot.base.appendingPathComponent("placement.json")
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        model.update()
         NotificationCenter.default.addObserver(self, selector: #selector(layout),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(layout),
@@ -123,14 +155,13 @@ private struct DesktopFace: View {
         let screen = saved.flatMap { key in secondary.first { $0.displayKey == key } } ?? (saved == nil ? secondary.first : nil)
         guard let screen else {
             panel?.orderOut(nil)
-            targetDisplay = ""
             record()
             return
         }
         if saved == nil { settings.set(screen.displayKey, forKey: "targetDisplay") }
         let visible = screen.visibleFrame
-        let width = min(715, max(1, visible.width - 32))
-        let height = min(338, max(1, visible.height - 32))
+        let width = min(704, max(1, visible.width - 32))
+        let height = min(344, max(1, visible.height - 32))
         let size = CGSize(width: width, height: height)
         let window: NSPanel
         if let panel { window = panel }
@@ -144,51 +175,25 @@ private struct DesktopFace: View {
             window.hidesOnDeactivate = false
             window.isReleasedWhenClosed = false
             window.isMovable = false
+            window.isMovableByWindowBackground = false
             window.animationBehavior = .none
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
             window.contentView = NSHostingView(rootView: DesktopFace(model: model,
                 changeLayer: { [weak self] in self?.toggleLayer() },
-                openDetails: { [weak self] in self?.openDetails() }))
+                openDetails: { [weak self] in self?.openDetails() },
+                refreshQuotas: { [weak self] in self?.refreshIfDue(forceQuotas:true) }))
             panel = window
         }
-        let awayFromScreen = !visible.contains(window.frame)
-        if targetDisplay != screen.displayKey || expectedSize != size || awayFromScreen {
-            window.setFrame(preferredFrame(on: screen, size: size), display: true)
+        let frame = desktopCardFrame(on: screen.frame, visible: visible, size: size)
+        if window.frame != frame {
+            window.setFrame(frame, display: true)
         }
-        targetDisplay = screen.displayKey
-        expectedSize = size
         applyLayer()
         window.orderFrontRegardless()
         placementCheck?.cancel()
         let check = DispatchWorkItem { [weak self] in self?.record() }
         placementCheck = check
         DispatchQueue.main.asyncAfter(deadline: .now()+0.4, execute: check)
-    }
-
-    private func preferredFrame(on screen: NSScreen, size: CGSize) -> NSRect {
-        let v = screen.visibleFrame, margin: CGFloat = 22
-        let xs = [v.minX+margin, v.maxX-size.width-margin]
-        let ys = [v.maxY-size.height-margin, v.minY+margin]
-        let choices = ys.flatMap { y in xs.map { NSRect(origin: CGPoint(x:$0,y:y),size:size) } }
-        let widgets = NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.notificationcenterui")
-        let owners = Set(widgets.map(\.processIdentifier))
-        let screenBounds = CGDisplayBounds(screen.displayID)
-        let infos = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String:Any]] ?? []
-        let occupied = infos.compactMap { row -> CGRect? in
-            guard let pid=(row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, owners.contains(pid),
-                  let dict=row[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds=CGRect(dictionaryRepresentation:dict),
-                  bounds.width>=100 && bounds.height>=75 && bounds.width<screenBounds.width*0.95 else {return nil}
-            return CGRect(x:screen.frame.minX+bounds.minX-screenBounds.minX,
-                          y:screen.frame.maxY-(bounds.maxY-screenBounds.minY),width:bounds.width,height:bounds.height)
-        }
-        func overlap(_ frame:NSRect)->CGFloat {
-            occupied.reduce(0) { area,other in
-                let r=frame.insetBy(dx:-6,dy:-6).intersection(other)
-                return area+(r.isNull ? 0 : r.width*r.height)
-            }
-        }
-        return choices.reduce(choices[0]) { best,candidate in overlap(candidate)<overlap(best) ? candidate : best }
     }
 
     private func applyLayer() {
@@ -212,7 +217,7 @@ private struct DesktopFace: View {
             d["placement"]=["screen":s.localizedName,"secondary":s.displayID != CGMainDisplayID(),"window":p.windowNumber,
                             "frame":rect(p.frame),"onScreen":rows?.first?[kCGWindowIsOnscreen as String] as? Bool ?? false,
                             "inside":s.visibleFrame.contains(p.frame),"layer":p.level.rawValue,
-                            "mode":model.floating ? "floating" : "desktop","hasData":model.snapshot != nil] as [String:Any]
+                            "mode":model.floating ? "floating" : "desktop","hasData":model.snapshot != nil,"locked":!p.isMovable] as [String:Any]
         }
         if let data=try? JSONSerialization.data(withJSONObject:d) {
             try? FileManager.default.createDirectory(at:Snapshot.base,withIntermediateDirectories:true)

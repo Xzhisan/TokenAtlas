@@ -58,6 +58,7 @@ struct CompanionActions {
     @Published var section: PhoneSection?
     @Published var provider: String?
     @Published var day = ""
+    @Published var detailTab = "sources"
 
     private let actions: CompanionActions
     private var job: Task<Void, Never>?
@@ -101,7 +102,7 @@ struct CompanionActions {
                 if let cached = await actions.cached(), cached.updated > (data?.updated ?? 0) {
                     data = cached
                     #if DEBUG
-                    print("[AgentUsage] displayed source=local updated=\(Int(cached.updated)) total=\(cached.lifetime)")
+                    print("[AgentUsage] displayed source=local-or-seed updated=\(Int(cached.updated)) total=\(cached.lifetime)")
                     #endif
                 }
                 loadingCache = false
@@ -206,6 +207,7 @@ struct CompanionActions {
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         provider = query.first { $0.name == "provider" }?.value
         day = query.first { $0.name == "day" }?.value ?? ""
+        detailTab = query.first { $0.name == "tab" }?.value.flatMap { ["parts","sessions"].contains($0) ? $0 : nil } ?? "sources"
         if url.host == "connect" {
             if automatic {
                 dismiss()
@@ -380,14 +382,18 @@ private struct PhoneCompanionView: View {
             List {
                 if let data = state.data {
                     Section {
-                        LabeledContent("累计 Token", value: PhoneFormat.tokens(data.lifetime))
-                            .accessibilityLabel("累计 \(data.lifetime) Token")
+                        Button { state.day="all"; state.provider=nil; state.detailTab="parts"; state.present(.models) } label: {
+                            LabeledContent("累计 Token", value: PhoneFormat.tokens(data.lifetime))
+                        }.accessibilityLabel("累计 \(data.lifetime) Token")
+                        SharePosterControls(layout: .phone) { PosterReport(snapshot: data) }
                         LabeledContent("Mac 快照时间") {
                             Text(Date(timeIntervalSince1970: data.updated), format: .dateTime.year().month().day().hour().minute())
                                 .monospacedDigit().foregroundStyle(.secondary)
                         }.accessibilityIdentifier("snapshot.timestamp")
                         Button { state.present(.quotas) } label: { row("各账号剩余额度", systemImage: "gauge.with.dots.needle.50percent") }
-                        Button { state.provider = nil; state.day = ""; state.present(.models) } label: { row("来源与模型占比", systemImage: "chart.pie") }
+                        DisclosureGroup("每日用量分级") { UsageRarityLegend() }
+                        Button { state.provider = nil; state.day = ""; state.detailTab="sources"; state.present(.models) } label: { row("来源与模型占比", systemImage: "chart.pie") }
+                        Button { state.provider=nil; state.day=PhoneFormat.dayKey(Date()); state.detailTab="parts"; state.present(.models) } label: { row("Token 构成与会话排行",systemImage:"chart.bar") }
                     } header: { Text("最新 Mac 快照") }
                 }
                 Section {
@@ -450,7 +456,7 @@ private struct PhoneCompanionView: View {
                             }
                         }
                     }
-                    .navigationTitle(selected == .quotas ? "剩余额度" : "来源与模型占比")
+                    .navigationTitle(selected == .quotas ? "剩余额度" : "用量明细")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成", action: state.dismiss) } }
                 }
@@ -460,18 +466,26 @@ private struct PhoneCompanionView: View {
     }
 
     @ViewBuilder private func quotaList(_ data: PhoneSnapshot) -> some View {
-        let quotas = data.liveQuotas(at: Date())
-        if quotas.isEmpty { ContentUnavailableView("暂无有效额度", systemImage: "gauge.with.dots.needle.0percent") }
-        else {
+        TimelineView(.periodic(from:.now,by:60)) { clock in
+            let active = data.liveQuotas(at:clock.date)
+            let ids = Set(active.map(\.id))
+            let history = (data.quotas + (data.historicalQuotas ?? [])).filter { !ids.contains($0.id) }
             List {
-                ForEach(quotas, id: \.id) { quota in
+                ForEach(active + history, id: \.id) { quota in
                     Section {
-                        HStack(spacing: 12) {
-                            PhoneQuotaGlyph(quota: quota, style: data.quotaStyle).frame(width: 44, height: 44)
-                            Text(quota.title).font(.headline)
-                            Spacer()
-                            Text(PhoneFormat.amount(quota.value, unit: quota.unit)).monospacedDigit().bold()
-                        }
+                        if quota.unit == "%" {
+                            NavigationLink {
+                                ScrollView { TimelineView(.periodic(from:.now,by:60)) { tick in
+                                    QuotaHistoryView(title:quota.title,tracks:quota.tracks ?? [],primary:quota.primaryWindow,now:tick.date).padding()
+                                } }.navigationTitle("额度变化")
+                            } label: {
+                                HStack(spacing:10) {
+                                    PhoneQuotaGlyph(quota:quota,style:data.quotaStyle).frame(width:36,height:36).opacity(ids.contains(quota.id) ? 1 : 0.35)
+                                    VStack(alignment:.leading) { Text(quota.title).font(.headline); Text(ids.contains(quota.id) ? quota.caption(at:clock.date) : "历史采样").font(.caption).foregroundStyle(.secondary) }
+                                    Spacer(); Text(ids.contains(quota.id) ? PhoneFormat.amount(quota.value,unit:quota.unit) : "—").monospacedDigit()
+                                }
+                            }
+                        } else { LabeledContent(quota.title,value:PhoneFormat.amount(quota.value,unit:quota.unit)) }
                         ForEach(quota.accounts, id: \.slot) { account in
                             HStack {
                                 Circle().fill(PhoneInk.account(account.slot)).frame(width: 8, height: 8)
@@ -481,13 +495,16 @@ private struct PhoneCompanionView: View {
                                         Text(account.tierLabel).font(.caption.bold())
                                             .foregroundStyle(account.goldCount > 0 ? PhoneInk.gold : .secondary)
                                     }
-                                    Text("重置 " + Date(timeIntervalSince1970: account.reset).formatted(date: .abbreviated, time: .shortened))
+                                    Text("采样 " + Date(timeIntervalSince1970: account.observed).formatted(date: .abbreviated, time: .shortened))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
-                                Spacer(); Text(PhoneFormat.amount(account.value, unit: "%")).monospacedDigit()
+                                Spacer(); Text(account.reset > clock.date.timeIntervalSince1970 ? PhoneFormat.amount(account.value, unit: "%") : "等待新读数").monospacedDigit()
                             }
                         }
                     }
+                }
+                if !(active + history).contains(where: { $0.provider == "gemini" }) {
+                    LabeledContent("Gemini App", value:"独立额度尚无读数").foregroundStyle(.secondary)
                 }
             }
         }
@@ -498,10 +515,32 @@ private struct PhoneCompanionView: View {
         let sum = rows.reduce(Int64(0)) { $0 + $1.tokens }
         let selected = rows.first { $0.id == state.provider }
         return List {
+            Picker("用量视图",selection:$state.detailTab) {
+                Text("来源").tag("sources"); Text("Token 构成").tag("parts"); Text("会话排行").tag("sessions")
+            }.pickerStyle(.segmented)
             Picker("统计范围", selection: $state.day) {
+                Text("历史累计").tag("all")
                 Text("近 7 日").tag("")
                 ForEach(data.days.reversed(), id: \.day) { item in Text(item.day).tag(item.day) }
             }
+            if state.detailTab != "sources" {
+                Picker("来源",selection:Binding(get:{state.provider ?? "all"},set:{state.provider = $0 == "all" ? nil : $0})) {
+                    Text("全部来源").tag("all")
+                    ForEach(rows) { item in Text(item.name).tag(item.id) }
+                    if let id=state.provider, !rows.contains(where:{$0.id==id}) { Text(id).tag(id) }
+                }
+                if state.detailTab == "parts" {
+                    let mix=data.mix(scope:state.day,provider:state.provider)
+                    Section("合计 \(mix.total.formatted()) Token") {
+                        TokenMixView(mix:mix,format:{$0.formatted()}).padding(.vertical,4)
+                    }
+                } else {
+                    let key=state.day.isEmpty ? "recent7" : state.day
+                    Section("前 5 个会话 · Token") {
+                        SessionRankingView(rows:UsageSession.top(data.sessionRanks?[key],provider:state.provider),format:{$0.formatted()}).padding(.vertical,4)
+                    }
+                }
+            } else {
             if let _ = selected {
                 Button { state.provider = nil } label: { Label("所有 Agent", systemImage: "chevron.backward") }
             }
@@ -528,6 +567,7 @@ private struct PhoneCompanionView: View {
                 } header: {
                     HStack { Text(source.name); Spacer(); Text("总用量的 " + PhoneFormat.share(source.tokens, of: sum)) }
                 }
+            }
             }
         }
     }

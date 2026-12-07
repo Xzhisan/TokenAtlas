@@ -47,42 +47,74 @@ def ring(provider,key,label,left,unit,at,limit=None,reset=None,note=''):
     return dict(id=provider+'/'+key,provider=provider,title=label,value=n,unit=unit,observed=float(at),
                 limit=maximum,reset=reset if reset and reset>0 else None,note=note)
 
+WEEK_LABELS = ('周', '本周')
+
+def week_window(windows):
+    return next((w for w in windows if w.get('label') in WEEK_LABELS
+                 and number(w.get('value')) is not None and 0 <= float(w['value']) <= 100), None)
+
+def weekly_balance(row):
+    """Use the original sample's weekly amount and deadline, including on cache-only reads."""
+    if not row or row.get('unit') != '%' or row.get('provider') not in ('codex', 'anti', 'devin'):
+        return row
+    if row['id'] == 'codex/accounts-10080':
+        return dict(row, primaryWindow='周')
+    win = week_window(row.get('windows') or [])
+    if win:
+        return dict(row, primaryWindow=win['label'], value=win['value'], reset=win.get('reset'))
+    if row.get('primaryWindow') in WEEK_LABELS:
+        return row
+    if ('primaryWindow' in row or 'windows' in row or row['id'].startswith('codex/accounts-')
+            or row['id'] in ('codex/shared', 'anti/gemini', 'anti/3p', 'devin/plan')):
+        return None
+    return row  # A separately imported balance need not represent a time window.
+
 def limit_ring(provider,key,title,windows,at,credit=None,as_of=None):
     current=time.time() if as_of is None else as_of
     valid=[(name,p,r) for name,p,r in windows if p is not None and 0<=p<=100 and (not r or r>current)]
-    if not valid:return None
-    name,p,reset=min(valid,key=lambda w:w[1])
+    periods = [dict(label=s, value=v, reset=r) for s, v, r in valid]
+    week = week_window(periods)
+    if week is None: return None
     note=' · '.join(f'{s}剩余 {v:.1f}%' for s,v,_ in valid)
     if credit is not None:note+=f' · 积分余额 {credit:,.2f}'
-    return ring(provider,key,title,p,'%',at,100,reset,note)
+    item = ring(provider,key,title,week['value'],'%',at,100,week['reset'],note)
+    if item:
+        item['primaryWindow'] = week['label']
+        item['windows'] = periods
+    return item
 
-def ag_quota(home):
-    exe=home/'.local/bin/agy'
-    if not exe.is_file():return None
-    try:
-        r=subprocess.run([str(exe),'usage','--json'],cwd=str(home),stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=15)
-        if r.returncode:return None
-        obj=json.loads(r.stdout); groups=obj.get('command',{}).get('data',{}).get('groups')
-        if not isinstance(groups,list):return None
-        rows=[]; now=time.time()
-        for g in groups:
-            windows=[]; names=[]
-            for bucket in g.get('buckets',[]):
-                if bucket.get('disabled'):continue
-                key=str(bucket.get('id') or bucket.get('bucket_id') or bucket.get('bucketId') or '')
-                frac=number(bucket.get('remaining_fraction',bucket.get('remainingFraction')))
-                if frac is None:continue
-                names.append(key);reset=epoch(bucket.get('reset_time',bucket.get('resetTime')))
-                windows.append(('周' if 'week' in key else '5 小时' if '5h' in key else key,100*frac,reset))
-            group=str(g.get('id') or g.get('group_id') or g.get('groupId') or (names[0].rsplit('-',1)[0] if names else ''))
-            label=g.get('display_name') or g.get('displayName') or g.get('name') or group
-            short='Gemini' if 'gemini' in group.lower() else '第三方模型' if group.startswith('3p') else str(label)
-            entry=limit_ring('anti',group,short,windows,now)
-            if entry:
-                entry['note']='Anti-Gravity · '+str(label)+' · '+entry['note']
-                rows.append(entry)
-        return rows
-    except (OSError,ValueError,AttributeError,subprocess.TimeoutExpired):return None
+def ag_quota_rows(payload):
+    groups = payload.get('command', {}).get('data', {}).get('groups')
+    if not isinstance(groups, list) or not groups:
+        raise ValueError('missing quota groups')
+    rows = []
+    observed = time.time()
+    for group in groups:
+        windows, names = [], []
+        buckets = group.get('buckets')
+        if not isinstance(buckets, list) or not buckets:
+            raise ValueError('missing quota windows')
+        for bucket in buckets:
+            if bucket.get('disabled'):
+                continue
+            key = bucket.get('id') or bucket.get('bucket_id') or bucket.get('bucketId') or ''
+            fraction = number(bucket.get('remaining_fraction', bucket.get('remainingFraction')))
+            if not key or fraction is None or not 0 <= fraction <= 1:
+                raise ValueError('unmeasured quota window')
+            names.append(key)
+            reset = epoch(bucket.get('reset_time', bucket.get('resetTime')))
+            period = '周' if 'week' in key.lower() else '5 小时' if '5h' in key.lower() else key
+            windows.append((period, 100 * fraction, reset))
+        if not names:
+            continue
+        key = group.get('id') or group.get('group_id') or group.get('groupId') or names[0].rsplit('-', 1)[0]
+        label = group.get('display_name') or group.get('displayName') or group.get('name') or key
+        short = 'Gemini' if 'gemini' in key.lower() else '第三方模型' if key.startswith('3p') else label
+        entry = limit_ring('anti', key, short, windows, observed)
+        if entry:
+            entry['note'] = 'Anti-Gravity · ' + label + ' · ' + entry['note']
+            rows.append(entry)
+    return rows
 
 def db_read(path):
     try:
@@ -235,23 +267,25 @@ def import_downloads(state,home):
     except OSError:return
     if changed:atomic_import(records_file,seen)
 
-def read_sources(state,home,files,scanner=None):
+def read_sources(state,home,files,scanner=None,quota_cache=None):
     import codex_quota
+    import quota_history
     scanner=scanner or Path(__file__).resolve().parents[1]/"MacOS/token-scan"
     root=state/'providers';root.mkdir(exist_ok=True)
     import_downloads(state,home)
-    cachefile=state/'quota-cache-v1.json';cache=load(cachefile,{})
+    cache = quota_cache if quota_cache is not None else load(state/'quota-cache-v1.json', {})
     now=time.time(); balances={}; extra={};issues=[]
     def merge(rows):
-        for r in rows or []:
+        for raw in rows or []:
+            r = weekly_balance(raw)
             if r and ((r['id'] not in balances) or r['observed']>balances[r['id']]['observed']):balances[r['id']]=r
     native_devin=devin_cached(home)
-    merge(codex_quota.read(files,state,scanner,load,atomic_import)); merge(native_devin)
-    if now-cache.get('attempt',0)>=900:
-        new=ag_quota(home);cache['attempt']=now
-        if new is not None:cache['anti']=new
-        tmp=cachefile.with_suffix('.tmp');tmp.write_text(json.dumps(cache));tmp.replace(cachefile)
+    merge(codex_quota.read(files,state,scanner,load,atomic_import,live=cache.get('codex'))); merge(native_devin)
     merge(cache.get('anti',[]))
+    for name, label in (('anti', 'Antigravity'), ('codex', 'Codex')):
+        error = cache.get('checks', {}).get(name, {}).get('error')
+        if error:
+            issues.append(f'{label} 额度 · {error}')
     cursor_db=home/'Library/Application Support/Cursor/User/globalStorage/state.vscdb'
     stamp=[]
     for part in (cursor_db,Path(str(cursor_db)+'-wal')):
@@ -289,8 +323,16 @@ def read_sources(state,home,files,scanner=None):
     keep={d:history[d] for d in sorted(history)[-400:]}
     if load(sample_file,None)!=keep:
         tmp=sample_file.with_suffix('.tmp');tmp.write_text(json.dumps(keep));tmp.replace(sample_file)
-    # Hide expired windows. Older still-valid samples carry their observation time in the UI.
-    return {'balances':[r for r in balances.values() if (not r['reset'] or r['reset']>now) and (r['reset'] or now-r['observed']<7*86400)],
+    tracks = quota_history.record(state, balances.values(), keep, now, load, atomic_import)
+    live = [r for r in balances.values() if (not r['reset'] or r['reset']>now) and (r['reset'] or now-r['observed']<7*86400)]
+    active = {r['id'] for r in live}
+    expired = {}
+    for day in sorted(keep):
+        for key,old_row in keep[day].items():
+            row = weekly_balance(old_row)
+            if row and key not in active and row['unit']=='%':
+                expired[key] = row
+    return {'balances':live, 'expiredBalances':list(expired.values()), 'quotaTracks':tracks,
             'extraDays':extra,'sourceMetrics':metrics,'adapterIssues':issues}
 
 def install_export(path,state):

@@ -166,6 +166,12 @@ import Foundation
                               extraDays: ["deepseek": [day: ["deepseek-reasoner": 9]]],
                               models: [day: [["gpt-6.2": 6], ["gemini-4": 4]]], days: [day: [8, 4]])
         let projection = PhoneSnapshot(source: source, style: .bars, tiers: [1: .gold, 2: .doubleGold])
+        let legacy = PhoneDay(day: day, level: 1, sources: [
+            PhoneSource(provider: "codex", name: "Codex", tokens: 750_000, models: []),
+            PhoneSource(provider: "anti", name: "Anti-Gravity", tokens: 250_000, models: [])
+        ])
+        precondition(legacy.rarity == .rare)
+        precondition(projection.days.last?.level == projection.days.last?.rarity.rawValue)
         let projectedAccount = projection.quotas.first?.accounts.first
         precondition(projectedAccount?.goldCount == 2 && projectedAccount?.slot == 2 && projectedAccount?.value == 90)
         precondition(projection.lifetime == 21 && projection.days.count == 28)

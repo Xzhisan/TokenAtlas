@@ -24,6 +24,8 @@
 	<string>group.org.example.TokenAtlas.phone</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>将你选择的 Token 用量海报保存到照片图库。</string>
 	<key>NSUbiquitousContainers</key>
 	<dict>
 		<key>iCloud.org.example.TokenAtlas</key>

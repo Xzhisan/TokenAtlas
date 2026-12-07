@@ -89,12 +89,34 @@
 			<key>isa</key>
 			<string>XCConfigurationList</string>
 		</dict>
+		<key>57923C44DB8052BF9B7C3921</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>phone/UsageRarity.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>5B923D6DE3B05DB8AE01F83B</key>
 		<dict>
 			<key>fileRef</key>
 			<string>A28488E4DCFF560F8A57D733</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>6206FF1D48F2550CABA3E30B</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>phone/UsageInsights.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>6783BD73CC3F50F89642CEF0</key>
 		<dict>
@@ -149,10 +171,13 @@
 				<string>201834740814585F854E7514</string>
 				<string>D7772E3C9CD352C99D2B2618</string>
 				<string>FF1892D5AE7850F691AF0976</string>
+				<string>9327E11510F15A93B3E13CAC</string>
 				<string>7ADD642D7DFB5E65877C90BC</string>
 				<string>A28488E4DCFF560F8A57D733</string>
 				<string>E91F87A3EC6C5E838ED77A67</string>
 				<string>8A329E81E723500B89DA7A86</string>
+				<string>6206FF1D48F2550CABA3E30B</string>
+				<string>57923C44DB8052BF9B7C3921</string>
 				<string>7A60D87D7A03541EB8DAD23D</string>
 			</array>
 			<key>isa</key>
@@ -193,10 +218,13 @@
 				<string>40DBB0162F8E54E4A242716F</string>
 				<string>D29A2AC922AF56A8A5599FC3</string>
 				<string>F51879439DEF5AC38620831A</string>
+				<string>E874BB9C021E57B9898C6D0F</string>
 				<string>98604E1D83D3584A9E69B8E5</string>
 				<string>5B923D6DE3B05DB8AE01F83B</string>
 				<string>32C6B83906C85834BE40382E</string>
 				<string>39E499AFD75E554F8C94A8AD</string>
+				<string>9A4F1218396B5F86B47AEEF9</string>
+				<string>F2A0EDB04CB0557BACA8B0C7</string>
 			</array>
 			<key>isa</key>
 			<string>PBXSourcesBuildPhase</string>
@@ -225,10 +253,28 @@
 			<key>sourceTree</key>
 			<string>BUILT_PRODUCTS_DIR</string>
 		</dict>
+		<key>9327E11510F15A93B3E13CAC</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>src/UsagePanel.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
 		<key>98604E1D83D3584A9E69B8E5</key>
 		<dict>
 			<key>fileRef</key>
 			<string>7ADD642D7DFB5E65877C90BC</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>9A4F1218396B5F86B47AEEF9</key>
+		<dict>
+			<key>fileRef</key>
+			<string>6206FF1D48F2550CABA3E30B</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
@@ -252,13 +298,13 @@
 				<key>CODE_SIGNING_ALLOWED</key>
 				<string>NO</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>11</string>
+				<string>40</string>
 				<key>GENERATE_INFOPLIST_FILE</key>
 				<string>NO</string>
 				<key>INFOPLIST_FILE</key>
 				<string>macos/Widget-Info.plist</string>
 				<key>MARKETING_VERSION</key>
-				<string>1.8</string>
+				<string>1.11.0</string>
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -e _NSExtensionMain</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
@@ -312,6 +358,13 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>E874BB9C021E57B9898C6D0F</key>
+		<dict>
+			<key>fileRef</key>
+			<string>9327E11510F15A93B3E13CAC</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>E91F87A3EC6C5E838ED77A67</key>
 		<dict>
 			<key>isa</key>
@@ -322,6 +375,13 @@
 			<string>src/Balances.swift</string>
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
+		</dict>
+		<key>F2A0EDB04CB0557BACA8B0C7</key>
+		<dict>
+			<key>fileRef</key>
+			<string>57923C44DB8052BF9B7C3921</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>F51879439DEF5AC38620831A</key>
 		<dict>

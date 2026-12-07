@@ -59,7 +59,10 @@ with tempfile.TemporaryDirectory() as temp:
     log('A',0,clock-1,clock+4000)
     assert read()[0]['value']==200
     log('D',80,clock-1,clock+2000,mins=300)
-    groups=read();assert [(r['value'],r['limit']) for r in groups]==[(200,300),(80,100)]
+    log('A',99,clock,clock+600,mins=300)
+    groups=read();assert [(r['value'],r['limit']) for r in groups]==[(200,300)]
+    a=next(a for a in groups[0]['accounts'] if a['slot']==1)
+    assert a['value']==0 and a['observed']==clock-1 and a['reset']==clock+4000
     after=read(clock+550)
     assert [a['slot'] for a in after[0]['accounts']]==[1,3] and after[0]['value']==100
     assert read(clock+4100)==[]

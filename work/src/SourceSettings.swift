@@ -110,16 +110,25 @@ struct SourceSettings:View {
         VStack(alignment:.leading,spacing:12) {
             HStack {Text("数据来源").font(.title2.bold());Spacer();Button("完成"){dismiss()}}
             Text("本机已记录的 Token 计入累计及当日汇总。额度观察保留最近 400 个有记录的日期。").foregroundStyle(.secondary)
+            if let issues = snap?.adapterIssues, !issues.isEmpty {
+                Text(issues.joined(separator: " · ")).font(.caption).foregroundStyle(Ink.warm)
+            }
             ScrollView {
                 VStack(alignment:.leading,spacing:7) {
                     ForEach(PlatformID.allCases,id:\.self){p in
                         HStack {
                             Image("mark-"+p.rawValue).resizable().scaledToFit().frame(width:19,height:19)
                             Text(p.name)
-                            if p == .codex {Button("多账号…"){state.showCodex=true}.controlSize(.small)};Spacer()
+                            if p == .codex {
+                                Button("多账号…"){state.showCodex=true}.controlSize(.small)
+                                Link("核对 Work 与 Codex 账户用量 ↗", destination: URL(string:"https://chatgpt.com/profile")!)
+                                    .font(.caption)
+                                    .help("查看当前工作区的官方 Token 活动。账户统计可能包含其他设备的用量。")
+                            }
+                            Spacer()
                             let valid=(snap?.balances ?? []).compactMap{$0.current(at:Date())}.filter{$0.provider==p.rawValue}
                             if !valid.isEmpty {Text(valid.map{$0.amount}.joined(separator:" / ")).monospacedDigit()}
-                            else {Text("暂无额度数据").foregroundStyle(.secondary)}
+                            else {Text(p == .gemini ? "独立 App · 尚无额度读数，可导入" : "暂无额度数据").foregroundStyle(.secondary)}
                         }
                     }
                     Divider()

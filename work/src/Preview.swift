@@ -10,7 +10,7 @@ import AppKit
         let input=URL(fileURLWithPath:args[1]), output=URL(fileURLWithPath:args[2])
         guard let snap=Snapshot.read(input) else { exit(2) }
         let date=Date(timeIntervalSince1970:snap.updated)
-        let v=Dashboard(snapshot:snap,now:date,selected:date,wide:true)
+        let v=Dashboard(snapshot:snap,now:date,selected:date,wide:true,usage:.constant(UsagePanelState()))
             .padding(18).frame(width:715,height:338).background(Ink.bg)
             .clipShape(RoundedRectangle(cornerRadius:24))
         let r=ImageRenderer(content:v);r.scale=2

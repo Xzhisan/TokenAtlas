@@ -2,6 +2,10 @@
 
 在「数据来源」中导入 JSON 或将文件按提供方 ID 命名，原子替换至「打开接口目录」所示文件夹。每次采集时载入。可接入 codex、anti、devin、cursor、deepseek、claude、gemini、openai、grok、kimi、qwen。厂商适配器可独立维护。
 
+独立 Gemini App 使用提供方 ID gemini，当前可通过明确的额度快照导入。Anti-Gravity 的 Gemini 模型池属于 anti。普通输入、缓存读取和输出以来源明确提供的字段统计，其余用量在看板标为「未拆分」。会话排行按已有会话记录计算，标题来自本地标题索引。个人 iPhone 快照包含各时段的前五会话标题、ID 和用量。
+
+「来源」中的 Anti-Gravity 模型明细会合并 App 和 CLI 同一生成模型的 Token。采集器按会话和步骤关联本地生成记录，核对模型标识以及输入、缓存读取、输出三项计数。生成记录暂缺时先采用会话日志中的模型名，两处都没有可核实的名称时显示「未标注」。后续取得匹配记录后，原有用量会归入对应模型，每条用量只计一次。
+
 ```json
 {"version":1,"provider":"deepseek","balances":[{"id":"api-cny","title":"DeepSeek","remaining":18.55,"unit":"CNY","observedAt":"2026-12-03T22:00:00+08:00"}],"days":{"2026-12-03":{"deepseek-chat":12345}}}
 ```
@@ -13,6 +17,12 @@ days 的日期按 UTC+8，每个日期/模型上报绝对 Token 总数。重复�
 组件默认从「下载」识别 Cursor 官方 CSV，可在「数据来源」关闭自动导入，或手动导入其他位置的文件。Cursor 官方 CSV 可以直接导入，需要 Date、Model、Total Tokens 三列。支持重叠日期的导出，重复事件自动合并。含有 Cost 美元金额时，在「数据来源」中按日汇总。Cursor 账户导出可能包括其他设备，请按想统计的范围导出。未导入的数据不会被计作零消耗。
 
 DeepSeek 的 GET https://api.deepseek.com/user/balance 返回 balance_infos；适配器可以把每个 currency 的 total_balance 作为该币种的 remaining。不要将 API Key 写入 JSON。Devin 可使用管理员授权的账单导出，ACU 等实际单位写入余额字段；有明确 Token 数时才写入 days。
+
+## Mac 额度刷新
+
+额度环下沿是该来源的采样时间，多账号显示最早的有效采样。主窗口、副屏的刷新按钮会立即向官方来源查询。Codex 通过本机已登录的 CLI 查询额度，用工作区和用户的匿名组合匹配会话账号。Antigravity 使用 `agy usage --json`。本机 token 统计先发布，各来源的额度分别在返回后更新。查询失败时保留仍有效的上次读数并显示原因，窗口到期后隐藏。主窗口或副屏卡片可见时 Antigravity 自动查询至少间隔一分钟，Codex 官方查询至少间隔五分钟。失败后自动重试间隔最多五分钟。
+
+Mac 后台约每分钟读取本机用量记录及已有额度样本。看板数据改变时，App 会请求 macOS 更新原生桌面小组件。小组件还会每隔 15 分钟请求重新读取，具体显示时间由系统调度。点小组件右下角的用量时间可直接读取最近采样。后台的官方额度查询与 iPhone 同步仍按小时运行。
 
 ## 自托管排行榜
 

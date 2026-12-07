@@ -15,7 +15,8 @@ objects = {}
 app_name = 'AgentUsagePhone'
 widget_name = 'AgentUsagePhoneWidget'
 test_name = 'AgentUsagePhoneUITests'
-shared_sources = ['PhoneViews.swift', 'PhoneSync.swift']
+shared_sources = ['PhoneViews.swift', 'PhoneSync.swift', 'UsageInsights.swift', 'UsageRarity.swift']
+poster_sources = ['SharePosterData.swift', 'SharePosterRenderer.swift', 'SharePosterExport.swift']
 def identifier(setting, default, prefix=''):
     value = os.environ.get(setting, default)
     if not value.startswith(prefix) or not re.fullmatch(r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+', value):
@@ -76,6 +77,7 @@ common_info = {
 }
 write_plist('Phone-Info.plist', {
     **common_info, 'CFBundlePackageType': 'APPL',
+    'NSPhotoLibraryAddUsageDescription': '将你选择的 Token 用量海报保存到照片图库。',
     'NSUbiquitousContainers': {cloud_id: {
         'NSUbiquitousContainerIsDocumentScopePublic': True,
         'NSUbiquitousContainerName': 'Agent 用量',
@@ -121,7 +123,7 @@ icon_slots.append({'idiom': 'ios-marketing', 'size': '1024x1024', 'scale': '1x',
     'info': {'author': 'xcode', 'version': 1}
 }, indent=2) + '\n')
 
-all_sources = shared_sources + ['PhoneApp.swift', 'PhoneWidget.swift', 'Tests/FirstConnectionUITests.swift']
+all_sources = shared_sources + poster_sources + ['PhoneApp.swift', 'PhoneWidget.swift', 'Tests/FirstConnectionUITests.swift']
 file_refs = {f: file_ref(f, 'sourcecode.swift') for f in all_sources}
 for f, typ in [('Marks.xcassets', 'folder.assetcatalog'), ('App.xcassets', 'folder.assetcatalog'),
                ('Provider-Icons-LICENSE.txt', 'text')]:
@@ -165,7 +167,7 @@ app_target = obj('appTarget', 'PBXNativeTarget', name=app_name, productName=app_
     buildConfigurationList=target_config(app_name, app_id, 'Phone-Info.plist', SKIP_INSTALL='NO',
         ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon',
         LD_RUNPATH_SEARCH_PATHS=['$(inherited)', '@executable_path/Frameworks']),
-    buildPhases=build_phases(app_name, shared_sources+['PhoneApp.swift'], resource_list+['App.xcassets'])+[embed_phase],
+    buildPhases=build_phases(app_name, shared_sources+poster_sources+['PhoneApp.swift'], resource_list+['App.xcassets'])+[embed_phase],
     buildRules=[], dependencies=[dependency], productReference=app_product,
     productType='com.apple.product-type.application')
 def ui_test_target(key, name, source, bundle_id, bundle):
@@ -185,7 +187,7 @@ test_target = ui_test_target('testTarget', test_name, 'Tests/FirstConnectionUITe
 common_settings = dict(SDKROOT='iphoneos', SUPPORTED_PLATFORMS='iphoneos iphonesimulator',
     SUPPORTS_MACCATALYST='NO', TARGETED_DEVICE_FAMILY='1', IPHONEOS_DEPLOYMENT_TARGET='17.0',
     SWIFT_VERSION='5.0', CLANG_ENABLE_MODULES='YES', CLANG_ENABLE_OBJC_ARC='YES',
-    ENABLE_USER_SCRIPT_SANDBOXING='YES', CURRENT_PROJECT_VERSION='7', MARKETING_VERSION='1.6',
+    ENABLE_USER_SCRIPT_SANDBOXING='YES', CURRENT_PROJECT_VERSION='40', MARKETING_VERSION='1.11.0',
     SWIFT_EMIT_LOC_STRINGS='YES')
 app_groups = {'com.apple.ApplicationGroups.iOS': {'enabled': 1}, 'com.apple.iCloud': {'enabled': 1}}
 project = obj('project', 'PBXProject',

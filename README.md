@@ -14,16 +14,27 @@
 
 | 你想知道 | 在哪里看 |
 | --- | --- |
-| 哪天用得最猛？ | 在 Mac 的 26 周热力图选一天，查看当日汇总、近 14 天柱状图和所选日的来源占比。日期按 UTC+8 统计。 |
-| 哪个模型用了最多 Token？ | 打开「来源与模型占比」查看各模型的 Token 数。左侧圆环显示账号剩余百分比，悬停可看每个账号的额度窗口与重置时间。 |
+| 哪天用得最猛？ | 在 Mac 的 26 周热力图点选日期，查看当日汇总、近 14 天柱状图和来源占比。固定色阶从粗糙、普通、优秀、精良、史诗、传说到神话。图例列出每档 Token 门槛，日期按 UTC+8 统计。 |
+| 哪个模型用了最多 Token？ | 在 Mac 主窗口或副屏卡片将鼠标移到来源扇区，查看该来源的模型名称与 Token 数。来源占比和模型占比都以当天所有来源的 Token 总和为分母。原生 Mac 小组件可点选来源查看明细。左侧圆环显示账号剩余百分比，悬停可看每个账号的额度窗口与重置时间。 |
+| 怎么把常看的额度放在前面？ | 在 Mac 主窗口或副屏卡片里上下拖动左侧额度圆环，顺序会自动保存。也可以右键置顶、置底或恢复默认顺序。Devin 默认排在最后。 |
 | 三个 Codex 账号怎么区分？ | 一个账号用整圈，两个各占半圈，三个各占 120°。设置中还能切换同心圆或横条，并用金色标记区分套餐。 |
 | 出门以后怎么看？ | iPhone 提供小号和大号小组件。Mac 每小时发布快照，保留最近两份。手机可手动更新，小组件的实际刷新时间由 iOS 安排。 |
 
+七档色阶的起点依次为 1、1 万、10 万、100 万、1000 万、1 亿、10 亿 Token。当天用量为 0 时显示独立的深灰色。
+
+## 把用量做成海报
+
+在 Mac 主窗口点「分享图」，副屏卡片点「海报」，iPhone App 点「保存分享海报」。主按钮保存上次选择的模板，旁边的菜单可切换模板、将十张一次存入相册，或导出 PNG 文件。第一次保存到相册时，系统会请求添加照片的权限。
+
+<p><img src="docs/images/tokenatlas-poster-demo.png" width="320" alt="由虚构用量生成的用量年历海报，带有稀有度图例和项目二维码"></p>
+
+十张模板涵盖累计里程、用量年历、最常用模型、来源占比、单日战报、当日模型、用量高峰、双周对比、连续使用和 Token 构成。示例图仅使用虚构数据。分享图只呈现统计量、日期、识别出的公开模型与来源名，以及指向项目仓库的二维码。会话标题、账号标识、私有模型别名和本机路径会被排除。
+
 ## 接入你的 Agent
 
-Codex 和 Anti-Gravity 从本机记录统计 Token。Cursor 支持官方用量 CSV。DeepSeek、Devin 等可以通过 JSON 提供已有的用量或余额；有数据的来源才会显示。金额、积分和 Token 各自保留原单位。
+Mac 后台约每分钟读取本机记录。Codex 汇总本地会话、归档及具有精确计数的桌面活动，按请求或会话去重。工作模式的云端会话若只提供活动日期，看板会提示「GPT Work 用量未计入」，其 Token 数仍待来源提供。Anti-Gravity 汇总本机 App、CLI 及已有日报。Cursor 支持官方用量 CSV。DeepSeek、Devin 等可以通过 JSON 提供已有的用量或余额；有数据的来源才会显示。金额、积分和 Token 各自保留原单位。
 
-原始会话留在 Mac，iPhone 通过自己的 iCloud 云盘接收统计快照。想和朋友比一比，可以自托管每日排行榜，每个人在设置中主动加入。[提供方接口、导入示例与排行榜部署](work/src/Provider-API.md)
+完整会话留在 Mac。iPhone 通过自己的 iCloud 云盘接收用量摘要，摘要包含会话排行前五的标题、ID 和 Token 数。想和朋友比一比，可以自托管每日排行榜，每个人在设置中主动加入。[提供方接口、导入示例与排行榜部署](work/src/Provider-API.md)
 
 ## 在自己的设备上运行
 
@@ -58,9 +69,17 @@ open work/phone/AgentUsagePhone.xcodeproj
 ```sh
 python3 work/verify.py
 python3 work/verify_accounts.py
+python3 work/verify_codex_activity.py
+python3 work/verify_codex_desktop_usage.py
+python3 work/verify_work_coverage.py
 ```
 
-测试使用临时生成的数据。
+以上检查使用临时生成的数据。海报计算也可独立验证。
+
+```sh
+swiftc -D POSTER_MATH_TEST work/phone/SharePosterData.swift work/verify_share_poster.swift -o /tmp/tokenatlas-verify-poster
+/tmp/tokenatlas-verify-poster
+```
 
 ## 许可证
 

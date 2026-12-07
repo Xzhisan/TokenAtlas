@@ -9,9 +9,6 @@ enum PhoneInk {
     static let gold = Color(red: 1, green: 0.68, blue: 0.12)
     static let glint = Color(red: 1, green: 0.97, blue: 0.78)
     static let colors: [Color] = [.cyan, .purple, mint, .orange, .pink, .yellow, .blue, .teal]
-    static let heat = [track, Color(red: 0.16, green: 0.38, blue: 0.43),
-                       Color(red: 0.20, green: 0.56, blue: 0.56), mint,
-                       Color(red: 0.94, green: 0.85, blue: 0.51)]
     static func provider(_ id: String) -> Color {
         let providers = ["codex", "anti", "devin", "claude", "gemini", "kimi", "deepseek", "openai", "qwen", "grok", "cursor"]
         return colors[(providers.firstIndex(of: id) ?? 0) % colors.count]
@@ -67,7 +64,7 @@ struct PhoneShareRow: Identifiable {
 
     static func recent(_ snapshot: PhoneSnapshot, day selectedDay: String? = nil) -> [Self] {
         var totals: [String: Self] = [:]
-        let days = selectedDay.map { key in snapshot.days.filter { $0.day == key } } ?? Array(snapshot.days.suffix(7))
+        let days = selectedDay.map { key in key == "all" ? snapshot.days : snapshot.days.filter { $0.day == key } } ?? Array(snapshot.days.suffix(7))
         for day in days {
             for source in day.sources where source.tokens > 0 {
                 var row = totals[source.provider] ?? Self(id: source.provider, name: source.name, tokens: 0, models: [:])
@@ -87,6 +84,7 @@ enum PhoneLink {
     static let connect = URL(string: "tokenatlas-phone://connect")!
     static let quotas = URL(string: "tokenatlas-phone://quotas")!
     static let models = URL(string: "tokenatlas-phone://models")!
+    static let composition = URL(string:"tokenatlas-phone://models?day=all&tab=parts")!
     static func day(_ key: String) -> URL {
         var parts = URLComponents(url: models, resolvingAgainstBaseURL: false)!
         parts.queryItems = [URLQueryItem(name: "day", value: key)]
@@ -106,13 +104,13 @@ struct PhoneActivity: View {
         HStack(spacing: 3) {
             ForEach(recent, id: \.day) { day in
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(PhoneInk.heat[max(0, min(4, day.level))])
+                    .fill(day.rarity.color)
                     .frame(maxWidth: .infinity)
             }
         }
         .frame(height: 7)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("近十四天有 \(recent.filter { $0.level > 0 }.count) 天有记录")
+        .accessibilityLabel("近十四天有 \(recent.filter { $0.rarity != .none }.count) 天有记录")
     }
 }
 

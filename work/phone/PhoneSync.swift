@@ -24,20 +24,48 @@ struct PhoneAccount: Codable, Sendable {
 struct PhoneQuota: Codable, Sendable {
     let id: String, provider: String, title: String, value: Double, unit: String
     let limit: Double?, observed: Double, reset: Double?, accounts: [PhoneAccount]
+    var primaryWindow: String? = nil
+    var tracks: [QuotaTrack]? = nil
+    func caption(at now: Date) -> String {
+        let expired = (reset ?? observed + 7 * 86400) <= now.timeIntervalSince1970
+        return QuotaClock.caption(tracks: tracks ?? [], primary: primaryWindow, slots: accounts.map(\.slot),
+                                 observed: accounts.map(\.observed).min() ?? observed, expired: expired, now: now)
+    }
 }
 struct PhoneModel: Codable, Sendable {
     let name: String, tokens: Int64
 }
 struct PhoneSource: Codable, Sendable {
     let provider: String, name: String, tokens: Int64, models: [PhoneModel]
+    var parts: [Int64]? = nil
 }
 struct PhoneDay: Codable, Sendable {
     let day: String, level: Int, sources: [PhoneSource]
+
+    // Older Mac snapshots stored a relative level. Reclassify their measured counts too.
+    var rarity: UsageRarity {
+        UsageRarity.forTokens(sources.reduce(Int64(0)) { $0 + $1.tokens })
+    }
 }
 struct PhoneSnapshot: Codable, Sendable {
     let updated: Double, lifetime: Int64, quotaStyle: String
     let quotas: [PhoneQuota], days: [PhoneDay]
     let leaderboardRank: Int?, leaderboardDay: String?
+    var sessionRanks: SessionRanks? = nil
+    var historicalQuotas: [PhoneQuota]? = nil
+    var fullHistory: Bool? = nil
+    var unmeteredDays: [String]? = nil
+    func mix(scope: String, provider: String?) -> TokenMix {
+        let selected = scope == "all" ? days : scope.isEmpty ? Array(days.suffix(7)) : days.filter { $0.day == scope }
+        var result = TokenMix()
+        for day in selected {
+            for source in day.sources where provider == nil || source.provider == provider {
+                result.add(total: source.tokens, parts: source.parts)
+            }
+        }
+        if scope == "all" && provider == nil && lifetime > result.total { result.add(total: lifetime - result.total, parts:nil) }
+        return result
+    }
 
     func liveQuotas(at date: Date) -> [PhoneQuota] {
         let now = date.timeIntervalSince1970
@@ -50,7 +78,7 @@ struct PhoneSnapshot: Codable, Sendable {
             return PhoneQuota(id: quota.id, provider: quota.provider, title: quota.title,
                              value: accounts.reduce(0) { $0 + $1.value }, unit: quota.unit,
                              limit: Double(accounts.count * 100), observed: accounts.map(\.observed).max()!,
-                             reset: accounts.map(\.reset).max(), accounts: accounts)
+                             reset: accounts.map(\.reset).max(), accounts: accounts, primaryWindow:quota.primaryWindow, tracks:quota.tracks)
         }
     }
 }
@@ -458,15 +486,30 @@ enum PhoneSync {
     // Synchronous callers (including SwiftUI StateObject initializers) never touch disk.
     static func cached() -> PhoneSnapshot? { memory.get() }
 
-    static func cachedSnapshot(at file: URL?) throws -> PhoneSnapshot {
-        guard let file, let data = try? Data(contentsOf: file, options: .mappedIfSafe),
-              let current = try PhoneArchive.decode(data).current else { throw PhoneSyncError.notPublished }
+    // Only personalized installations carry this read-only archive inside the signed bundle.
+    private static let bundledSeed: PhoneArchive? = {
+        #if os(iOS)
+        guard let file = Bundle.main.url(forResource: "InitialAgentUsage", withExtension: "snapshots"),
+              let bytes = try? Data(contentsOf: file, options: .mappedIfSafe) else { return nil }
+        return try? PhoneArchive.decode(bytes)
+        #else
+        return nil
+        #endif
+    }()
+
+    static func cachedSnapshot(at file: URL?, seed: PhoneArchive?) throws -> PhoneSnapshot {
+        let local = file.flatMap { url in
+            (try? Data(contentsOf: url, options: .mappedIfSafe)).flatMap { try? PhoneArchive.decode($0) }
+        }
+        var visible = local ?? PhoneArchive()
+        if let seed { visible.merge(seed.versions) }
+        guard let current = visible.current else { throw PhoneSyncError.notPublished }
         return current
     }
 
     static func cachedAsync() async -> PhoneSnapshot? {
         let latest = try? await PhoneBoundedIO.run(on: cacheQueue, timeout: 2) { context -> PhoneSnapshot in
-            let current = try cachedSnapshot(at: localRoot?.appendingPathComponent(filename))
+            let current = try cachedSnapshot(at: localRoot?.appendingPathComponent(filename), seed: bundledSeed)
             try context.check()
             memory.remember(current)
             return current
@@ -548,7 +591,7 @@ enum PhoneSync {
               let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, !version.isEmpty,
               let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String, !build.isEmpty,
               let delivered = archive.archive.current else { return }
-        let visible = UserDefaults.standard.volatileDomain(forName: firstScreenDomain)
+        let visible = UserDefaults.standard.volatileDomain(forName: PhoneSync.firstScreenDomain)
         let sameLaunch = visible["appVersion"] as? String == version && visible["appBuild"] as? String == build
             && (visible["pid"] as? NSNumber)?.int32Value == ProcessInfo.processInfo.processIdentifier
         let readAt = Date().timeIntervalSince1970
@@ -621,7 +664,8 @@ enum PhoneSync {
                     let active = try bookmarkFile()
                     guard (try? Data(contentsOf: active)) == selection else { throw CancellationError() }
                 }
-                let next = try mergeContents(received.archive.versions, into: file, interval: 0, repairLocalCache: true, context: context)
+                let candidates = received.archive.versions + (bundledSeed?.versions ?? [])
+                let next = try mergeContents(candidates, into: file, interval: 0, repairLocalCache: true, context: context)
                 try context.check()
                 memory.remember(next)
                 return next
@@ -643,12 +687,9 @@ enum PhoneSync {
 extension PhoneSnapshot {
     init(source: Snapshot, style: QuotaStyle, tiers: [Int: AccountTier] = AccountTiers.read()) {
         let date = Date(timeIntervalSince1970: source.updated)
-        let dates = (-27...0).map { Calendar8.day(date, $0) }
+        let recent = (-27...0).map { Calendar8.key(Calendar8.day(date, $0)) }
+        let dates = Set(recent).union(source.recordedDays).sorted().compactMap { Calendar8.iso.date(from:$0) }
         let totals = dates.map(source.total)
-        let active = totals.filter { $0 > 0 }.sorted()
-        let thresholds = [0.25, 0.5, 0.75].map { quartile in
-            active.isEmpty ? Int64.max : active[Int(Double(active.count - 1) * quartile)]
-        }
         var days = [PhoneDay]()
         for (day, total) in zip(dates, totals) {
             var sources = [PhoneSource]()
@@ -658,26 +699,35 @@ extension PhoneSnapshot {
                     PhoneModel(name: model.id, tokens: model.value)
                 }
                 sources.append(PhoneSource(provider: platform.rawValue, name: platform.name,
-                                           tokens: source.amount(platform, on: day), models: models))
+                                           tokens: source.amount(platform, on: day), models: models,
+                                           parts:source.tokenParts?[Calendar8.key(day)]?[platform.rawValue]))
+            }
+            let missing = total - sources.reduce(0) { $0 + $1.tokens }
+            if missing > 0 {
+                sources.append(PhoneSource(provider: "unknown", name: "其他来源", tokens: missing, models: []))
             }
             sources.sort { a, b in a.tokens == b.tokens ? a.provider < b.provider : a.tokens > b.tokens }
-            let level: Int = total > 0 ? 1 + thresholds.filter { total > $0 }.count : 0
+            let level = UsageRarity.forTokens(total).rawValue
             days.append(PhoneDay(day: Calendar8.key(day), level: level, sources: sources))
         }
-        let quotas = (source.balances ?? []).compactMap { entry -> PhoneQuota? in
-            guard let live = entry.current(at: date) else { return nil }
+        func export(_ live: Balance) -> PhoneQuota {
             let accounts = (live.accounts ?? []).map {
                 PhoneAccount(slot: $0.slot, value: $0.value, observed: $0.observed, reset: $0.reset,
                              tier: live.provider == "codex" ? (tiers[$0.slot] ?? .standard).rawValue : nil)
             }
             // Raw import keys and collector notes may contain local account identifiers.
             let key = SHA256.hash(data: Data(live.id.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
-            return PhoneQuota(id: live.provider + "-" + key, provider: live.provider, title: live.title,
+            return PhoneQuota(id: live.provider + "-" + key, provider: live.provider, title: live.displayTitle,
                              value: live.value, unit: live.unit, limit: live.limit, observed: live.observed,
-                             reset: live.reset, accounts: accounts)
+                             reset: live.reset, accounts: accounts, primaryWindow:live.primaryWindow,
+                             tracks:source.quotaTracks?[live.id])
         }
+        let quotas = (source.balances ?? []).compactMap { $0.current(at:date) }.map(export)
+        let gaps = Set((source.codexUnmeteredActivity ?? [:]).keys).union((source.workActivityWithoutTokens ?? [:]).keys)
         self.init(updated: source.updated, lifetime: source.lifetime, quotaStyle: style.rawValue, quotas: quotas,
-                  days: days, leaderboardRank: source.leaderboardRank, leaderboardDay: source.leaderboardDay)
+                  days: days, leaderboardRank: source.leaderboardRank, leaderboardDay: source.leaderboardDay,
+                  sessionRanks:source.sessionRanks,historicalQuotas:(source.expiredBalances ?? []).map(export),
+                  fullHistory:source.remaining == 0,unmeteredDays:gaps.isEmpty ? nil : gaps.sorted())
     }
 }
 
@@ -691,8 +741,7 @@ struct PhonePublication {
 extension PhoneSync {
     // The signed iPhone app registers the container. Its Mac mount belongs to iCloud.
     static func nativeDocuments(in mobileDocuments: URL) throws -> URL? {
-        let directoryName = cloudContainerIdentifier.replacingOccurrences(of: ".", with: "~")
-        let container = mobileDocuments.appendingPathComponent(directoryName, isDirectory: true)
+        let container = mobileDocuments.appendingPathComponent(cloudContainerIdentifier.replacingOccurrences(of: ".", with: "~"), isDirectory: true)
         var directory: ObjCBool = false
         guard fm.fileExists(atPath: container.path, isDirectory: &directory), directory.boolValue else { return nil }
         let documents = container.appendingPathComponent("Documents", isDirectory: true)

@@ -15,10 +15,10 @@ import tempfile
 WORK = Path(__file__).resolve().parent
 SRC = WORK / "src"
 NAME = "Agent用量.app"
-VERSION = "1.8"
-BUILD = "11"
+VERSION = "1.11.0"
+BUILD = "40"
 MINIMUM = "14.0"
-COMMON = ["Dashboard", "Model", "Balances", "AccountTiers", "Shares"]
+COMMON = ["Dashboard", "UsagePanel", "Model", "Balances", "AccountTiers", "Shares"]
 
 
 def run(*args):
@@ -46,6 +46,7 @@ def bundle_info(executable, title, identifier, prefix, cloud):
         "NSPrincipalClass": "NSApplication",
         "TokenAtlasBundlePrefix": prefix,
         "TokenAtlasCloudContainer": cloud,
+        "NSPhotoLibraryAddUsageDescription": "将你选择的 Token 用量海报保存到照片图库。",
     }
 
 
@@ -92,10 +93,13 @@ def build_app(build_dir, prefix, cloud):
         helper_info["LSUIElement"] = True
         write_plist(helper_contents / "Info.plist", helper_info)
 
-        host_sources = [SRC / (name + ".swift") for name in ["Host", *COMMON, "SourceSettings", "Leaderboard"]]
-        compile_swift(host_sources + [WORK / "phone/PhoneSync.swift"], contents / "MacOS/TokenAtlas", architecture, cache)
-        helper_sources = [SRC / (name + ".swift") for name in ["Desktop", *COMMON]]
-        compile_swift(helper_sources, helper_contents / "MacOS/UsageDesktop", architecture, cache)
+        shared = [WORK / "phone" / (name + ".swift") for name in (
+            "UsageInsights", "UsageRarity", "PhoneSync", "SharePosterData", "SharePosterRenderer", "SharePosterExport"
+        )]
+        host_sources = [SRC / (name + ".swift") for name in ["Host", *COMMON, "SourceSettings", "Leaderboard", "WidgetDelivery"]]
+        compile_swift(host_sources + shared, contents / "MacOS/TokenAtlas", architecture, cache)
+        helper_sources = [SRC / (name + ".swift") for name in ["Desktop", "CardPlacement", *COMMON]]
+        compile_swift(helper_sources + shared, helper_contents / "MacOS/UsageDesktop", architecture, cache)
 
         # This same scanner path is used by the synthetic collector tests.
         scanner = build_dir / "token-scan"
@@ -124,7 +128,7 @@ def build_app(build_dir, prefix, cloud):
             shutil.copyfile(SRC / "marks/LICENSE.txt", resources / "Provider-Icons-LICENSE.txt")
         resources = contents / "Resources"
         shutil.copyfile(WORK / "macos/AgentUsage.icns", resources / "AgentUsage.icns")
-        for name in ["collect.py", "providers.py", "codex_quota.py", "community.py", "Provider-API.md"]:
+        for name in ["collect.py", "providers.py", "codex_quota.py", "live_quota.py", "codex_activity.py", "codex_desktop_usage.py", "work_coverage.py", "quota_history.py", "session_ranks.py", "anti_models.py", "community.py", "Provider-API.md"]:
             shutil.copyfile(SRC / name, resources / name)
         shutil.copyfile(WORK / "third-party/Zstandard-LICENSE.txt", resources / "Zstandard-LICENSE.txt")
         dynamic_zstd = build_dir / "Frameworks/libzstd.1.dylib"
@@ -139,7 +143,7 @@ def build_app(build_dir, prefix, cloud):
         write_plist(entitlements, {
             "com.apple.security.app-sandbox": True,
             "com.apple.security.temporary-exception.files.home-relative-path.read-only": [
-                state + "/summary.json", state + "/quota-appearance.json"],
+                state + "/summary.json", state + "/quota-appearance.json", state + "/quota-order.json"],
         })
         sign(contents / "MacOS/token-scan")
         sign(helper)
