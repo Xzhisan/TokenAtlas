@@ -298,13 +298,13 @@
 				<key>CODE_SIGNING_ALLOWED</key>
 				<string>NO</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>42</string>
+				<string>44</string>
 				<key>GENERATE_INFOPLIST_FILE</key>
 				<string>NO</string>
 				<key>INFOPLIST_FILE</key>
 				<string>macos/Widget-Info.plist</string>
 				<key>MARKETING_VERSION</key>
-				<string>1.12.0</string>
+				<string>1.13.1</string>
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -e _NSExtensionMain</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>

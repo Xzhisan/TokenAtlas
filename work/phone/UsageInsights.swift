@@ -3,8 +3,23 @@ import Charts
 
 struct UsageSession: Codable, Sendable, Identifiable {
     let id: String, origin: String, provider: String, title: String?, tokens: Int64
-    var identity: String { origin + "/" + id }
-    var source: String { origin == "codex" ? "Codex" : (origin == "cli" ? "Anti-Gravity CLI" : "Anti-Gravity App") }
+    var identity: String {
+        let legacyAnti = provider == "anti" && (origin == "cli" || origin == "app")
+        return origin == provider || legacyAnti ? origin + "/" + id : provider + "/" + origin + "/" + id
+    }
+    var source: String {
+        switch provider {
+        case "anti":
+            if origin == "cli" { return "Anti-Gravity CLI" }
+            return origin == "app" ? "Anti-Gravity App" : "Anti-Gravity"
+        case "claude": return origin == "claude" || origin == "claude-code" ? "Claude Code" : "Claude"
+        case "gemini": return origin == "gemini" || origin == "gemini-cli" ? "Gemini CLI" : "Gemini"
+        case "deepseek": return "DeepSeek"
+        case "openai": return "OpenAI API"
+        case "codex", "cursor", "devin", "grok", "kimi", "qwen": return provider.capitalized
+        default: return "其他来源"
+        }
+    }
     static func top(_ groups: [String:[Self]]?, provider: String?) -> [Self] {
         let rows = provider.map { groups?[$0] ?? [] } ?? groups?.values.flatMap { $0 } ?? []
         return Array(rows.sorted { $0.tokens == $1.tokens ? $0.identity < $1.identity : $0.tokens > $1.tokens }.prefix(5))

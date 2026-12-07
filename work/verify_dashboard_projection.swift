@@ -43,14 +43,14 @@ import Foundation
         precondition(snapshot.chart(ending: date, weeks: 13).dates.count == 91)
         precondition(snapshot.chart(ending: Calendar8.day(date,1), weeks: 26) !== chart)
         precondition(snapshot.lifetime == 57)
-        precondition(snapshot.lifetimeSources == [.codex, .anti, .cursor])
+        precondition(snapshot.lifetimeSources == [.cursor, .anti, .codex])
         precondition(snapshot.tokenMix(day: nil, provider: nil).counts == [1,2,3,50])
         let original = snapshot
         snapshot.tokenParts = [today: ["codex": [5,0,0]]]
         precondition(original.tokenMix(day: nil, provider: .codex).counts == [1,2,3,6])
         precondition(snapshot.tokenMix(day: nil, provider: .codex).counts == [5,0,0,7])
         let amounts = snapshot.shareData(on: date).sources
-        precondition(amounts.first?.models.map(\.value).reduce(0,+) == 10)
+        precondition(amounts.map(\.id) == [.cursor, .anti, .codex] && amounts.first?.models.map(\.value).reduce(0,+) == 30)
         let codex = amounts.first { $0.id == .codex }!
         precondition(codex.dayTotal == 52 && codex.dayShare == "19.2%")
         precondition(codex.help.contains("8 Token (15.4%)") && codex.help.contains("2 Token (3.8%)"))
@@ -65,6 +65,48 @@ import Foundation
         precondition(fixture.shareData(on: Calendar8.day(date, -1)).sources.first?.dayShare == "100.0%")
         precondition(fixture.shareData(on: Calendar8.day(date, 1)).sources.isEmpty)
         precondition(snapshot.shareData(on: Calendar8.day(date,-1)).sources.count == 2)
+
+        // A pre-discovery snapshot on a Claude/Gemini machine used to contain two
+        // synthetic missing-provider notices, irrespective of its measured tokens.
+        let legacy = Snapshot(updated: date.timeIntervalSince1970, reportAt: nil, remaining: 0,
+                              issues: ["Codex 数据源不可用", "Anti-Gravity 实时来源未全部就绪"],
+                              codexAvailable: false, antiLive: false, antiAvailable: false,
+                              leaderboardRank: nil, leaderboardDay: nil, balances: nil,
+                              extraDays: ["claude":[yesterday:["sonnet":12], today:["sonnet":2]],
+                                          "gemini":[today:["pro":2]]], models: nil, days: [:])
+        precondition(legacy.detectedSources == [.claude, .gemini] && legacy.lifetimeSources == [.claude, .gemini])
+        precondition(legacy.sources(on: date) == [.claude, .gemini] && !legacy.partial(date) && legacy.coverageIssues.isEmpty)
+        precondition(legacy.sources(on: Calendar8.day(date, 1)).isEmpty && legacy.detectedSources.count == 2)
+        var discovery = legacy
+        discovery.sourceDiscovery = ["cursor": SourceDiscovery(paths: ["/example/cursor"], hasUsage: false, hasBalance: false)]
+        precondition(discovery.detectedSources == [.claude, .gemini, .cursor])
+        let roundTrip = try JSONDecoder().decode(Snapshot.self, from: JSONEncoder().encode(discovery))
+        precondition(roundTrip.sourceDiscovery?["cursor"]?.paths == ["/example/cursor"])
+        var billed = legacy
+        billed.sourceMetrics = try JSONDecoder().decode(SourceMetrics.self, from: Data(#"{"cursorCostUSD":{"2026-12-06":0.50}}"#.utf8))
+        precondition(billed.detectedSources.contains(.cursor) && !billed.lifetimeSources.contains(.cursor))
+        discovery.workActivityWithoutTokens = [today: date.timeIntervalSince1970]
+        precondition(discovery.detectedSources.contains(.codex) && discovery.partial(date) && !discovery.partial(Calendar8.day(date, -1)))
+        func sampleBalance(_ id: String, _ provider: String) -> Balance {
+            Balance(id: id, provider: provider, title: id, value: 70, unit: "%", observed: date.timeIntervalSince1970,
+                    limit: 100, reset: nil, note: "")
+        }
+        let inputRows = [sampleBalance("other", "gemini"), sampleBalance("large", "claude"), sampleBalance("idle", "codex")]
+        let rankedBalances = legacy.balancesByUsage(inputRows)
+        precondition(rankedBalances.map(\.id) == ["large", "other", "idle"])
+        precondition(QuotaOrder(ids: ["idle", "other", "large"]).arranged(rankedBalances).map(\.id) == ["idle", "other", "large"])
+        let reportOnly = Snapshot(updated: date.timeIntervalSince1970, reportAt: date.timeIntervalSince1970, remaining: 0,
+                                issues: [], codexAvailable: false, antiLive: false, antiAvailable: true,
+                                leaderboardRank: nil, leaderboardDay: nil, sourceDiscovery: ["anti": SourceDiscovery(paths: ["/example/report"], hasUsage: true, hasBalance: false)],
+                                balances: nil, extraDays: nil, models: nil, days: [today:[0,12]])
+        precondition(reportOnly.partial(date) && !reportOnly.partial(Calendar8.day(date,-1)))
+        let readError = Snapshot(updated: date.timeIntervalSince1970, reportAt: nil, remaining: 0,
+                                 issues: ["claude 目录读取失败"], codexAvailable: false, antiLive: false, antiAvailable: false,
+                                 leaderboardRank: nil, leaderboardDay: nil, balances: nil, extraDays: nil, models: nil, days: [:])
+        precondition(readError.partial(date) && !readError.coverageIssues.isEmpty)
+        precondition(Snapshot.modelName("claude-sonnet-4-20250514", for: .claude) == "Claude Sonnet 4 20250514")
+        precondition(Snapshot.modelName("claude-sonnet-4-5-20250929", for: .claude) == "Claude Sonnet 4.5 20250929")
+        try verifySourceActivity()
 
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -87,4 +129,59 @@ import Foundation
         precondition(Snapshot.read(file) == nil)
         print("Passed dashboard day boundaries, colors, multi-source totals, composition, snapshot replacement, and cache round trip.")
     }
+
+    private static func verifySourceActivity() throws {
+        let today = "2026-12-08", oldestRecent = "2026-11-09", historical = "2026-11-08"
+        precondition(Calendar8.validDay("2000-02-29", through: today) && !Calendar8.validDay("1900-02-29", through: today))
+        precondition(!Calendar8.validDay("2026-+2-01", through: today) && !Calendar8.validDay("2026-04-31", through: today))
+        let midnight = Calendar8.iso.date(from: today)!
+        let detected = SourceDiscovery(paths: ["/fixture"], hasUsage: false, hasBalance: false)
+        var snapshot = Snapshot(updated: midnight.timeIntervalSince1970, reportAt: nil, remaining: 0, issues: [],
+                                codexAvailable: true, antiLive: false, antiAvailable: true,
+                                leaderboardRank: nil, leaderboardDay: nil,
+                                sourceDiscovery: ["devin": detected, "qwen": detected],
+                                balances: nil, extraDays: [
+                                    "claude": [oldestRecent: ["Sonnet": 20], historical: ["Sonnet": 75]],
+                                    "gemini": [today: ["Pro": 15]],
+                                    "deepseek": [historical: ["Chat": 150]],
+                                    "kimi": ["2026-12-09": ["Kimi": 1000]],
+                                    "openai": ["2026-02-31": ["GPT": 10], today: ["GPT": 0]]
+                                ], models: nil, days: [today: [5, 0]])
+        snapshot.sourceMetrics = try JSONDecoder().decode(SourceMetrics.self,
+            from: Data(#"{"cursorActiveDates":["2026-12-01","2026-12-08","2026-12-10"],"cursorCostUSD":{"2026-12-09":0.4}}"#.utf8))
+        snapshot.lastActivityDays = ["anti": oldestRecent, "deepseek": historical, "openai":"2026-12-99"]
+        func rows(_ date: Date) -> [PlatformID: SourceActivity] {
+            Dictionary(uniqueKeysWithValues: snapshot.sourceActivity(asOf: date).map { ($0.provider, $0) })
+        }
+        let now = midnight.addingTimeInterval(86399)
+        var current = rows(now)
+        precondition(snapshot.sourceActivity(asOf: now).map(\.provider) == [.gemini,.codex,.cursor,.claude,.anti,.deepseek,.devin,.qwen])
+        precondition(current[.claude]?.recentTokens == 20 && current[.claude]?.totalTokens == 95)
+        precondition(current[.cursor]?.lastUsedDay == today && current[.cursor]?.totalTokens == 0)
+        precondition(current[.deepseek]?.group == .historical && current[.deepseek]?.lastUsedDay == historical)
+        precondition(current[.devin]?.group == .unconfirmed && current[.devin]?.lastUsedDay == nil)
+        precondition(current[.openai] == nil && current[.kimi] == nil)
+        let next = rows(now.addingTimeInterval(1))
+        precondition(next[.anti]?.group == .historical && next[.claude]?.recentTokens == 0)
+        precondition(next[.kimi]?.group == .recent && next[.kimi]?.recentTokens == 1000)
+        precondition(rows(midnight.addingTimeInterval(-1))[.gemini] == nil)
+        let saved = snapshot
+        snapshot.lastActivityDays = ["devin": today]
+        current = rows(now)
+        precondition(current[.devin]?.group == .recent && current[.devin]?.totalTokens == 0)
+        precondition(saved.sourceActivity(asOf: now).first { $0.provider == .devin }?.group == .unconfirmed)
+        // Old snapshots have no lastActivityDays. Imported money, cloud updates and
+        // quota observations alone cannot create a last-used date.
+        var legacy = Snapshot(updated: 1, reportAt: nil, remaining: 0, issues: [], codexAvailable: false,
+                              antiLive: false, antiAvailable: false, leaderboardRank: nil, leaderboardDay: nil,
+                              balances: nil, extraDays: nil, models: nil, days: [:])
+        legacy.sourceMetrics = try JSONDecoder().decode(SourceMetrics.self, from: Data(#"{"cursorCostUSD":{"2026-12-08":99}}"#.utf8))
+        legacy.workActivityWithoutTokens = [today: midnight.timeIntervalSince1970]
+        precondition(legacy.sourceActivity(asOf: now) == [SourceActivity(provider: .cursor)])
+        legacy.codexUnmeteredActivity = [today: midnight.timeIntervalSince1970]
+        precondition(legacy.sourceActivity(asOf: now).first?.provider == .codex && legacy.sourceActivity(asOf: now).first?.lastUsedDay == today)
+        let roundTrip = try JSONDecoder().decode(Snapshot.self, from: JSONEncoder().encode(saved))
+        precondition(roundTrip.sourceActivity(asOf: now) == saved.sourceActivity(asOf: now))
+    }
+
 }

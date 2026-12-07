@@ -3,6 +3,26 @@ import WidgetKit
 import AppKit
 import Combine
 
+enum RunningAgentApps {
+    // Inspect only the public bundle identifier. An open client can have no metered activity.
+    private static let providers: [String: PlatformID] = [
+        "com.openai.codex": .codex,
+        "com.google.antigravity": .anti,
+        "com.anthropic.claudefordesktop": .claude,
+        "com.todesktop.230313mzl4w4u92": .cursor,
+        "com.exafunction.windsurf": .devin,
+        "com.google.geminimacos": .gemini,
+        "com.moonshot.kimichat": .kimi
+    ]
+
+    static func current() -> Set<PlatformID> {
+        Set(NSWorkspace.shared.runningApplications.compactMap { app in
+            guard !app.isTerminated, let identifier = app.bundleIdentifier else { return nil }
+            return providers[identifier.lowercased()]
+        })
+    }
+}
+
 private struct PhoneDeliveryStatus: Codable, Equatable {
     let published: Date?
     let issue: String?
@@ -123,7 +143,6 @@ enum Service {
     @Published var nativePublished:Date?
     @Published var folderPublished:Date?
     @Published var phoneIssue:String?
-    @Published var showSources=false
     @Published var showBoard=false
     @Published var desktopEnabled = UserDefaults.standard.object(forKey:"showSecondaryCard") as? Bool ?? true
     @Published var desktopBusy = false
@@ -232,9 +251,8 @@ struct MainWindow: View {
                         PosterReport(snapshot: snapshot, selectedDay: Calendar8.key(selected))
                     }
                 }
-                SettingsLink {Image(systemName:"gearshape")}.accessibilityLabel("设置").help("Codex 额度样式")
+                SettingsLink { Label("数据来源", systemImage: "gearshape") }.help("查看已发现的 Agent，设置数据位置或导入用量")
                 Button("排行榜"){store.showBoard=true}.sheet(isPresented:$store.showBoard){Leaderboard{store.refresh()}}
-                Button("数据来源"){store.showSources=true}.sheet(isPresented:$store.showSources){SourceSettings(snap:store.data,refresh:{store.refresh()})}
                 Button {store.read();store.showPhone.toggle()} label:{Image(systemName:"iphone")}
                     .accessibilityLabel("iPhone 同步").help("iPhone 小组件同步").popover(isPresented:$store.showPhone) {
                         VStack(alignment:.leading,spacing:9) {
@@ -260,8 +278,10 @@ struct MainWindow: View {
                             Text("桌面小组件").font(.headline)
                             Text("右键点桌面 → 编辑小组件 → 搜索「Agent 用量」→ 选特大号。")
                             DisclosureGroup("每日用量分级") { UsageRarityLegend() }
-                            Text("本机按 UTC+8 归日。Codex 和 Anti-Gravity 的总量包含已记录的缓存用量。每个色块代表一天，每根柱代表各来源当天的合计。点色块或柱子可切换日期。环形图显示各工具的用量占比。在 App 里悬停，或在桌面小组件里点按扇区或工具名，即可查看对应模型的 Token 数。点累计消耗可查看输入、缓存和输出。未标注模型的用量也计入合计。")
-                            Text("Codex 用量来自本机会话和桌面端有精确计量的后台调用。GPT Work 云端会话只有活动记录时，卡片会提示「GPT Work 用量未计入」。将鼠标移到提示上可查看详情。")
+                            Text("本机按 UTC+8 归日，总量包含来源已记录的缓存用量。每个色块代表一天，每根柱代表各来源当天的合计。点色块或柱子可切换日期。环形图显示各工具的用量占比。在 App 里悬停，或在桌面小组件里点按扇区或工具名，即可查看对应模型的 Token 数。点累计消耗可查看输入、缓存和输出。未标注模型的用量也计入合计。")
+                            if store.data?.detectedSources.contains(.codex) == true {
+                                Text("Codex 用量来自本机会话和有精确计量的后台调用。GPT Work 云端会话只有活动记录时，卡片会提示「GPT Work 用量未计入」。")
+                            }
                             Text("Mac 约每分钟采集本机用量，有变化时请求刷新桌面小组件。点小组件右下角的用量时间可读取最近采样。macOS 决定自动显示的时机。后台每小时查询官方额度并同步 iPhone，每 6 小时校验历史索引。")
                             if let ts=store.data?.reportAt { Text("Anti-Gravity 日报截至 "+Calendar8.formatter("MM-dd HH:mm").string(from:Date(timeIntervalSince1970:ts))+"，后续用量从 App 与 CLI 记录补入。") }
                         }.font(.callout).frame(width:310).padding()
@@ -336,7 +356,7 @@ struct MainWindow: View {
 struct HostApp:App {
     var body:some Scene {
         Window("Agent 用量",id:"usage") { MainWindow() }.defaultSize(width:785,height:475)
-        Settings {QuotaSettingsWindow()}
+        Settings {SourcesSettingsWindow()}
     }
 }
 @main enum Start {

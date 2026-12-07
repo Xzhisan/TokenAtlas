@@ -144,8 +144,9 @@ def read(files,state,scanner,load,save,now=None,live=None):
         if owner:
             if owner not in checkpoint or sample_order(sample,now)>sample_order(checkpoint[owner],now):checkpoint[owner]=sample
         elif anonymous is None or sample_order(sample,now)>sample_order(anonymous,now):anonymous=sample
-    if live:
-        owner, sample = live['owner'], live['sample']
+    samples = live if isinstance(live, list) else ([live] if live else [])
+    for official in samples:
+        owner, sample = official['owner'], official['sample']
         if 0 <= now - sample['at'] < MAX_AGE and (owner not in checkpoint or sample_order(sample,now) >= sample_order(checkpoint[owner],now)):
             checkpoint[owner] = sample
     for owner in sorted(checkpoint,key=lambda k:(checkpoint[k]['at'],k)):

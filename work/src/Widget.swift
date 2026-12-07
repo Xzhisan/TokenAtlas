@@ -133,7 +133,7 @@ struct UsageWidget: Widget {
     let kind = TokenAtlasIdentity.widgetKind
     var body: some WidgetConfiguration {
         StaticConfiguration(kind:kind,provider:Feed()) { Face(entry:$0) }
-            .configurationDisplayName("Agent 用量").description("Codex 与 Anti-Gravity 每日合计，含用量热力图与近 14 天走势。")
+            .configurationDisplayName("Agent 用量").description("汇总本机已记录的 Agent 用量，查看每日热力图、来源占比和近 14 天走势。")
             .supportedFamilies([.systemLarge,.systemExtraLarge])
     }
 }

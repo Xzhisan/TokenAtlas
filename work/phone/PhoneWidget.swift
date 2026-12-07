@@ -95,7 +95,7 @@ private struct PhoneWidgetFace: View {
         return VStack(alignment: .leading, spacing: 4) {
             header(data)
             Spacer(minLength: 1)
-            if let q = quotas.first(where: { $0.provider == "codex" }) ?? quotas.first {
+            if let q = quotas.first {
                 HStack(spacing: 7) {
                     PhoneQuotaGlyph(quota: q, style: data.quotaStyle).frame(width: 28, height: 28)
                     VStack(alignment: .leading, spacing: 1) {

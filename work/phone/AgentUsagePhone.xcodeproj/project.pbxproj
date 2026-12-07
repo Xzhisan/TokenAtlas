@@ -927,9 +927,9 @@
 				<key>ENABLE_USER_SCRIPT_SANDBOXING</key>
 				<string>YES</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>42</string>
+				<string>44</string>
 				<key>MARKETING_VERSION</key>
-				<string>1.12.0</string>
+				<string>1.13.1</string>
 				<key>SWIFT_EMIT_LOC_STRINGS</key>
 				<string>YES</string>
 				<key>SWIFT_OPTIMIZATION_LEVEL</key>
@@ -965,9 +965,9 @@
 				<key>ENABLE_USER_SCRIPT_SANDBOXING</key>
 				<string>YES</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>42</string>
+				<string>44</string>
 				<key>MARKETING_VERSION</key>
-				<string>1.12.0</string>
+				<string>1.13.1</string>
 				<key>SWIFT_EMIT_LOC_STRINGS</key>
 				<string>YES</string>
 				<key>SWIFT_OPTIMIZATION_LEVEL</key>

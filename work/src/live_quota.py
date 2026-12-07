@@ -108,7 +108,7 @@ def codex(executable, home, env):
 
 
 class Refresh:
-    def __init__(self, state, home, pool, *, force, requested, cached_only=False):
+    def __init__(self, state, home, pool, *, force, requested, cached_only=False, sources=None):
         self.path = state / 'quota-cache-v1.json'
         self.cache = providers.load(self.path, {})
         self.jobs = {}
@@ -116,22 +116,30 @@ class Refresh:
             return
         checks = self.cache.get('checks', {})
         for name, cli, fetch, interval in [('anti', 'agy', antigravity, 60), ('codex', 'codex', codex, 300)]:
-            previous = checks.get(name, {})
-            # A refresh requested during another process's lookup joins that result.
-            last = previous.get('checked', self.cache.get('attempt', 0) if name == 'anti' else 0)
-            failures = previous.get('failures', 0)
-            delay = min(300, 60 * 2 ** min(failures - 1, 3)) if failures else interval
-            if last >= requested or (not force and time.time() - last < delay):
-                continue
-            executable = home / '.local/bin' / cli
-            if not executable.is_file() and home == Path.home():
-                found = shutil.which(cli)
-                if found:
-                    executable = Path(found)
-            if not executable.is_file() and not (name in self.cache or previous):
-                continue
-            future = pool.submit(fetch, executable, home, command_environment())
-            self.jobs[future] = name
+            if sources is not None:
+                if name not in sources.remote:
+                    continue
+                executable = sources.clis[name]
+            else:
+                executable = home / '.local/bin' / cli
+                if not executable.is_file() and home == Path.home():
+                    found = shutil.which(cli)
+                    if found:
+                        executable = Path(found)
+            scopes = (sources.codex_quota_homes if sources and name == 'codex' else {}) or {name:None}
+            for key, root in scopes.items():
+                previous = checks.get(key, {})
+                last = previous.get('checked', self.cache.get('attempt', 0) if name == 'anti' else 0)
+                failures = previous.get('failures', 0)
+                delay = min(300, 60 * 2 ** min(failures - 1, 3)) if failures else interval
+                if last >= requested or (not force and time.time() - last < delay):
+                    continue
+                if not executable.is_file():
+                    continue
+                env = command_environment()
+                if root is not None:
+                    env['CODEX_HOME'] = str(root)
+                self.jobs[pool.submit(fetch, executable, home, env)] = key
 
     def collect_ready(self):
         ready = [job for job in self.jobs if job.done()]

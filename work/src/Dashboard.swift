@@ -279,7 +279,7 @@ struct Dashboard: View {
         }
     }
     private var sources:some View {
-        let active=snapshot.sources(on:selected).sorted{snapshot.amount($0,on:selected)>snapshot.amount($1,on:selected)}
+        let active = snapshot.sources(on: selected)
         let layout = wide ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 3))
                           : AnyLayout(HStackLayout(spacing: 9))
         return layout {
@@ -295,6 +295,21 @@ struct Dashboard: View {
     }
 
     var body:some View {
+        if snapshot.remaining == 0 && snapshot.detectedSources.isEmpty && snapshot.lifetime == 0 {
+            VStack(spacing: 8) {
+                Image(systemName: "folder.badge.questionmark").foregroundStyle(Ink.mute)
+                Text("尚未发现用量来源").font(.headline)
+                Text(snapshot.coverageIssues.first ?? snapshot.relevantAdapterIssues.first ?? "添加本机 Agent 的数据位置，或导入已有用量。")
+                    .font(.caption).foregroundStyle(Ink.mute)
+                Link("设置数据来源", destination: URL(string: "tokenatlas://settings")!)
+                    .font(.callout).foregroundStyle(Ink.warm)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(Ink.text)
+        } else {
+            populated
+        }
+    }
+
+    private var populated: some View {
         VStack(spacing:wide ? 7 : 4) {
             HStack(spacing:6) {
                 daySummary.frame(maxWidth:.infinity,alignment:.leading)
@@ -311,7 +326,7 @@ struct Dashboard: View {
                 let meters=((snapshot.balances ?? []) + recentExpired).compactMap { item in
                     item.current(at:now) ?? (item.unit == "%" && now.timeIntervalSince1970 - (item.reset ?? item.observed) < 86400 ? item : nil)
                 }
-                if !meters.isEmpty {BalanceRail(items:meters,asOf:now,refreshQuotas:refreshQuotas,checkingQuotas:checkingQuotas,page:quotaPage,style:quotaStyle,tracks:snapshot.quotaTracks ?? [:]);Divider().overlay(.white.opacity(0.08))}
+                if !meters.isEmpty {BalanceRail(items:snapshot.balancesByUsage(meters),asOf:now,refreshQuotas:refreshQuotas,checkingQuotas:checkingQuotas,page:quotaPage,style:quotaStyle,tracks:snapshot.quotaTracks ?? [:]);Divider().overlay(.white.opacity(0.08))}
                 GeometryReader { geo in
                     let weeks=wide ? 26 : 13
                     let chart = snapshot.chart(ending: now, weeks: weeks)
@@ -338,16 +353,16 @@ struct Dashboard: View {
                             panel
                         }
                         let notice = coverageNotice
-                        let quotaIssues = (snapshot.adapterIssues ?? []).filter { $0.contains(" 额度 · ") }
+                        let quotaIssues = snapshot.relevantAdapterIssues.filter { $0.contains(" 额度 · ") }
                         let showRank = snapshot.leaderboardRank != nil && snapshot.leaderboardDay == Calendar8.key(now)
-                        let ownLine = geo.size.width < 320 || snapshot.remaining > 0 || !snapshot.issues.isEmpty || !quotaIssues.isEmpty || showRank
+                        let ownLine = geo.size.width < 320 || snapshot.remaining > 0 || !snapshot.coverageIssues.isEmpty || !quotaIssues.isEmpty || showRank
                         if let notice, ownLine { noticeLabel(notice) }
                         HStack(spacing:4) {
                             Circle().fill(snapshot.partial(selected) ? Ink.orange : Ink.levels[3]).frame(width:4,height:4)
                             if let notice, !ownLine {
                                 noticeLabel(notice)
                             } else {
-                                Text(snapshot.remaining>0 ? "正在补齐历史 · 剩余 \(snapshot.remaining) 份" : !snapshot.issues.isEmpty ? snapshot.issues.joined(separator:" · ") : "本机用量 · UTC+8").lineLimit(1)
+                                Text(snapshot.remaining>0 ? "正在补齐历史 · 剩余 \(snapshot.remaining) 份" : !snapshot.coverageIssues.isEmpty ? snapshot.coverageIssues.joined(separator:" · ") : "本机用量 · UTC+8").lineLimit(1)
                             }
                             Spacer(minLength:3)
                             if let rank = snapshot.leaderboardRank, showRank {

@@ -15,8 +15,8 @@ import tempfile
 WORK = Path(__file__).resolve().parent
 SRC = WORK / "src"
 NAME = "Agent用量.app"
-VERSION = "1.12.0"
-BUILD = "42"
+VERSION = "1.13.1"
+BUILD = "44"
 MINIMUM = "14.0"
 COMMON = ["Dashboard", "UsagePanel", "Model", "Balances", "AccountTiers", "Shares"]
 
@@ -128,7 +128,7 @@ def build_app(build_dir, prefix, cloud):
             shutil.copyfile(SRC / "marks/LICENSE.txt", resources / "Provider-Icons-LICENSE.txt")
         resources = contents / "Resources"
         shutil.copyfile(WORK / "macos/AgentUsage.icns", resources / "AgentUsage.icns")
-        for name in ["collect.py", "providers.py", "codex_quota.py", "live_quota.py", "codex_activity.py", "codex_desktop_usage.py", "work_coverage.py", "quota_history.py", "session_ranks.py", "anti_models.py", "community.py", "Provider-API.md"]:
+        for name in ["collect.py", "providers.py", "discovery.py", "local_usage.py", "codex_quota.py", "live_quota.py", "codex_activity.py", "codex_desktop_usage.py", "work_coverage.py", "quota_history.py", "session_ranks.py", "anti_models.py", "community.py", "Provider-API.md"]:
             shutil.copyfile(SRC / name, resources / name)
         shutil.copyfile(WORK / "third-party/Zstandard-LICENSE.txt", resources / "Zstandard-LICENSE.txt")
         dynamic_zstd = build_dir / "Frameworks/libzstd.1.dylib"

@@ -396,10 +396,9 @@ private final class PosterPage {
         let rows = selected ? report.selectedModels : report.models
         let total = selected ? report.selectedTotal : report.coveredTotal
         let measured = rows.filter { $0.tokens > 0 }
-        let leader = measured.first { !$0.label.contains("未注明") && !$0.label.contains("未知")
-            && !$0.label.contains("未标注") && !$0.label.contains("未分类") }
+        let leader = measured.first { PosterReport.isSpecificModel($0.label) }
         let hasDate = !selected || report.selectedAvailable
-        hero(selected ? "当日最常用的已知模型" : "最常用的已知模型",
+        hero(selected ? "当日 Token 最多的已识别模型" : "区间 Token 最多的已识别模型",
              hasDate ? (leader?.label ?? "—") : "—",
              hasDate ? (leader.map { compact($0.tokens) + " Token  ·  占" + (selected ? "当日" : "区间") + "用量 " + percent($0.tokens,total) } ?? "暂无可归属的模型用量") : "所选日期尚无同步明细")
         chartTitle("模型用量排行", selected ? date(report.selectedDay) : scope + " · 前 5 项")
@@ -565,22 +564,24 @@ private extension PosterPage {
 
     func overviewSources() {
         section("用量来自哪里",at:1090,note:"\(report.sources.count) 个来源")
-        let codex = report.overview.codexTokens
-        label(report.historyComplete ? "Codex 累计用量" : "Codex 已同步用量",left,1225,35,ink:.cyan)
-        label(compact(codex),left-2,1270,76,font:"AvenirNext-DemiBold",maxWidth:560)
+        guard let leader = report.sources.first else {
+            label("尚未记录可归属的来源用量",left,1280,39,ink:.quiet)
+            return
+        }
+        label(leader.label + (report.historyComplete ? " 累计用量" : " 已同步用量"),
+              left,1225,35,ink:.cyan,maxWidth:545)
+        label(compact(leader.tokens),left-2,1270,76,font:"AvenirNext-DemiBold",maxWidth:560)
         label(report.historyComplete ? "占累计用量" : "占已同步用量",626,1225,31,ink:.quiet,maxWidth:382,align:1)
-        label(percent(codex,report.coveredTotal),630,1275,65,ink:.cyan,font:"AvenirNext-DemiBold",maxWidth:378,align:1)
+        label(percent(leader.tokens,report.coveredTotal),630,1275,65,ink:.cyan,font:"AvenirNext-DemiBold",maxWidth:378,align:1)
 
-        var ordered = report.sources.filter { $0.label == "Codex" }
-        ordered += report.sources.filter { $0.label != "Codex" }
-        var visible = Array(ordered.prefix(4))
-        if ordered.count > 4 {
-            visible = Array(ordered.prefix(3))
-            visible.append(PosterItem(label:"其他来源",tokens:ordered.dropFirst(3).reduce(0) { $0+$1.tokens }))
+        var visible = Array(report.sources.prefix(4))
+        if report.sources.count > 4 {
+            visible = Array(report.sources.prefix(3))
+            let rest = report.sources.dropFirst(3)
+            visible.append(PosterItem(label:"其余 \(rest.count) 项",tokens:rest.reduce(0) { $0 + $1.tokens }))
         }
         let colors: [PosterInk] = [.cyan,.amber,.blue,.quiet]
         strip(visible,total:report.coveredTotal,colors:colors,at:1410)
-        if visible.isEmpty { label("尚未记录来源用量",left,1475,32,ink:.quiet); return }
         for (i,source) in visible.enumerated() {
             let x = left + CGFloat(i%2)*487, y: CGFloat = 1471 + CGFloat(i/2)*72
             dot(x+8,y+19,7,colors[i])

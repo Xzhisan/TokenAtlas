@@ -9,7 +9,7 @@ enum PosterKind: String, CaseIterable, Identifiable, Sendable {
         case .overview: return "AI 使用长报"
         case .journey: return "累计里程"
         case .heatmap: return "用量年历"
-        case .models: return "最常用模型"
+        case .models: return "模型用量排行"
         case .sources: return "来源占比"
         case .daily: return "单日战报"
         case .dailyModels: return "当日模型"
@@ -55,7 +55,6 @@ struct PosterMilestone: Equatable, Sendable {
 }
 
 struct PosterOverview: Equatable, Sendable {
-    let codexTokens: Int64
     let identifiedModelCount: Int
     let volumeLeader, frequencyLeader: PosterModelRecord?
     let modelRanking: [PosterModelRecord]
@@ -66,9 +65,8 @@ struct PosterOverview: Equatable, Sendable {
     let milestones: [PosterMilestone]
     var latestMilestone: PosterMilestone? { milestones.last }
 
-    fileprivate init(codexTokens: Int64, dates: [PosterDay], peaks: [PosterDay], covered: Int64,
+    fileprivate init(dates: [PosterDay], peaks: [PosterDay], covered: Int64,
                      knownModels: [String:[String:Int64]], longestRun: PosterStreakRange?, complete: Bool) {
-        self.codexTokens = codexTokens
         self.longestRun = longestRun
         var amount = [String:Int64](), usageDates = [String:Int]()
         var maxModelDay: PosterModelPeak?
@@ -178,7 +176,7 @@ struct PosterReport: Sendable {
     let overview: PosterOverview
 
     private static let providerNames = ["codex":"Codex", "anti":"Anti-Gravity", "devin":"Devin",
-        "cursor":"Cursor", "deepseek":"DeepSeek", "claude":"Claude", "gemini":"Gemini App",
+        "cursor":"Cursor", "deepseek":"DeepSeek", "claude":"Claude", "gemini":"Gemini",
         "openai":"OpenAI API", "grok":"Grok", "kimi":"Kimi", "qwen":"Qwen"]
     private static let publicFamilies: Set<String> = [
         "gpt", "gemini", "claude", "codex", "deepseek", "llama", "grok", "qwen", "kimi",
@@ -189,7 +187,8 @@ struct PosterReport: Sendable {
         "astra", "sol", "luna", "terra", "neon", "hydrogen", "carbon", "haiku", "sonnet", "opus", "codex",
         "auto", "review", "thinking", "reasoning", "high", "xhigh", "medium", "low", "fast", "pro",
         "flash", "lite", "mini", "nano", "preview", "exp", "turbo", "max", "tiered", "latest",
-        "chat", "coder", "instruct", "plus", "vision", "realtime", "base", "instant", "research", "deep", "s", "t"
+        "chat", "coder", "instruct", "plus", "vision", "realtime", "base", "instant", "research", "deep",
+        "reasoner", "image", "embedding", "s", "t"
     ]
 
     private static func publicModel(_ label: String) -> String {
@@ -198,9 +197,13 @@ struct PosterReport: Sendable {
         guard label.utf8.count <= 80 else { return "未注明模型" }
         let words = label.lowercased().split(whereSeparator: { $0 == " " || $0 == "-" })
         guard let family = words.first, publicFamilies.contains(String(family)) else { return "未注明模型" }
-        for word in words.dropFirst() {
+        for (index, word) in words.dropFirst().enumerated() {
             let w = String(word)
             if publicWords.contains(w) { continue }
+            // Claude publishes pinned model versions with a terminal release date.
+            if family == "claude", index == words.count - 2, w.utf8.count == 8, w.hasPrefix("20"),
+               w.utf8.allSatisfy({ (48...57).contains($0) }),
+               PosterCalendar.date("\(w.prefix(4))-\(w.dropFirst(4).prefix(2))-\(w.suffix(2))") != nil { continue }
             let pattern = "^[vorkma]?[0-9]{1,4}(?:\\.[0-9]{1,3})*[abkmort]?$"
             guard w.range(of: pattern, options: .regularExpression) != nil else { return "未注明模型" }
         }
@@ -214,7 +217,7 @@ struct PosterReport: Sendable {
             .sorted { $0.tokens == $1.tokens ? $0.label < $1.label : $0.tokens > $1.tokens }
     }
 
-    private static func isSpecificModel(_ name: String) -> Bool {
+    static func isSpecificModel(_ name: String) -> Bool {
         guard name != "未注明模型" && !providerNames.values.contains(name) else { return false }
         return !name.lowercased().split(separator:" ").contains("auto")
     }
@@ -298,7 +301,7 @@ struct PosterReport: Sendable {
             }
         }
         currentStreak = streak; longestStreak = longest?.days ?? 0
-        overview = PosterOverview(codexTokens:allSources["Codex"] ?? 0, dates:days, peaks:peaks, covered:covered,
+        overview = PosterOverview(dates:days, peaks:peaks, covered:covered,
                                   knownModels:knownModels, longestRun:longest, complete:historyComplete)
         recentWeek = (-6...0).map { makeDay(PosterCalendar.shifted(end, $0)) }
         previousWeek = (-13 ... -7).map { makeDay(PosterCalendar.shifted(end, $0)) }

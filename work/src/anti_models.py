@@ -127,10 +127,16 @@ def resolve(path, pending, models):
 
 
 def resolve_pending(index, home, revisit=False):
-    waiting = index.execute("""SELECT key,source,json_extract(data,'$.modelStamp') FROM files
+    waiting = index.execute("""SELECT key,source,path,json_extract(data,'$.modelStamp') FROM files
                                WHERE source IN ('app','cli') AND json_array_length(data,'$.modelPending') > 0""").fetchall()
-    for key, source, previous in waiting:
-        path = database(home, source, session_id(key))
+    for key, source, transcript, previous in waiting:
+        sid = session_id(key)
+        path = database(home, source, sid)
+        if sid:
+            for ancestor in Path(transcript).parents:
+                if ancestor.name == sid:
+                    path = ancestor.parent.parent / 'conversations' / (sid+'.db')
+                    break
         if path is None:
             continue
         current = stamp(path)

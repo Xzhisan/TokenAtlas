@@ -1,6 +1,6 @@
 # TokenAtlas
 
-**TokenAtlas 把 Codex、Anti-Gravity 等 Agent 的本机用量，画成一张可以分享的 AI 使用长报。** 平时在 Mac 副屏看每日 Token 和多账号额度，出门用 iPhone 小组件接着看。点一次「保存长报」，就能把这段使用历史存进相册。
+**TokenAtlas 把你用过的 AI 工具画进一张使用长报。** 不论你常用 Claude、Gemini、Codex，还是在几个订阅之间轮换，都可以在 Mac 副屏看当天的 Token 和剩余额度，在 iPhone 小组件接着看。点一次「保存长报」，就能把这段使用历史存进相册。
 
 [![TokenAtlas 1.12 的 AI 使用长报封面，点击查看完整示例](docs/images/tokenatlas-overview-cover-v1.12.png)](docs/images/tokenatlas-overview-demo.png)
 
@@ -8,7 +8,7 @@
 
 ## 一张图读懂你的 AI 使用习惯
 
-- **用量是怎么积起来的？** 沿着累计曲线看第一次跨过里程碑的日期，也能看到 Codex 和其他来源各用了多少。
+- **用量是怎么积起来的？** 沿着累计曲线看第一次跨过里程碑的日期，也能看到各来源分别贡献了多少 Token。
 - **哪款模型用得最重，哪款用得最久？** 在这份虚构样张里，GPT 6.2 Sol 用了 86.01 亿 Token，累计第一。Gemini 4 Neon 在 157 个不同日期出现，使用天数第一。一天里从两个来源用同一模型，只算一个活跃日。
 - **哪一天创了纪录？** 全部来源加起来的单日高峰、单个模型的单日纪录各有日期。最长连续使用、活跃日中位数、近七天变化和缓存读取占比也列在同一张图里。
 
@@ -39,9 +39,25 @@ Mac 主窗口和副屏卡片点 **「保存长报」**，iPhone App 点 **「保
 
 ## 接入你的 Agent
 
-Mac 后台约每分钟读取本机记录。Codex 汇总本地会话、归档及具有精确计数的桌面活动，按请求或会话去重。工作模式的云端会话若只提供活动日期，看板会提示「GPT Work 用量未计入」，其 Token 数仍待来源提供。Anti-Gravity 汇总本机 App、CLI 及已有日报。Cursor 支持官方用量 CSV。DeepSeek、Devin 等可以通过 JSON 提供已有的用量或余额；有数据的来源才会显示。金额、积分和 Token 各自保留原单位。
+Mac 后台约每分钟读取一次本机用量。打开 **「数据来源」**，即使刚换过订阅，也能从三组记录认出最近用过什么。
 
-完整会话留在 Mac。iPhone 通过自己的 iCloud 云盘接收用量摘要，摘要包含会话排行前五的标题、ID 和 Token 数。想和朋友比一比，可以自托管每日排行榜，每个人在设置中主动加入。[提供方接口、导入示例与排行榜部署](work/src/Provider-API.md)
+| 设置中的分组 | 判定依据 |
+| --- | --- |
+| 近30天使用过 | 从今天往前数 30 个自然日，含今天，按 UTC+8 计算。有正数 Token 或可核实的本地交互日期，就能看到最后使用日。 |
+| 历史使用过 | 最近一次可核实的使用早于这个窗口。例如六周前最后用过 Cursor，换到 Claude 后，以前的 Cursor 用量仍计入历史累计。 |
+| 已检测到，暂无使用记录 | 找到了客户端、数据目录或额度样本，但尚无可核实的使用日期。正在运行的受支持 Mac 图形客户端会另标「客户端已打开」。 |
+
+每天的图和历史累计都只加已计量的 Token。只有日期的交互可以更新「最后使用」，有效余额可以点亮额度环。展开「可接入的来源」可查看其他支持的工具。Codex 在「多账号…」中添加独立目录，其他来源在「数据位置…」中添加目录或文件。
+
+| 来源 | TokenAtlas 可以读取什么 |
+| --- | --- |
+| Codex | 本机会话、归档和有精确用量的桌面活动。独立的 `CODEX_HOME` 可单独添加。GPT Work 云端会话只有活动记录时，卡片提示「GPT Work 用量未计入」。 |
+| Anti-Gravity | App、CLI 会话及本机已有的日报。它调用的 Gemini 模型归在 Anti-Gravity 名下。 |
+| Claude Code、Gemini CLI | 各自保存在本机的会话用量，分别计入 Claude、Gemini，支持默认位置和自选的项目目录。 |
+| Cursor | 本地有计量的请求，或官方用量 CSV。有导出的日期优先采用导出值，其他日期保留本地用量。 |
+| Devin、DeepSeek 及其他预留来源 | 有效的本地额度记录，或通过提供方 JSON 导入的用量和余额。金额、积分和 Token 分别按原单位展示。 |
+
+本地记录和你添加的目录路径保留在 Mac。iPhone 通过自己的 iCloud 接收汇总快照，其中包含会话排行前五的标题、ID 和 Token 数。分享长报展示汇总统计；自托管排行榜需单独加入。[来源目录、提供方 JSON 与导入示例](work/src/Provider-API.md)
 
 ## 在自己的设备上运行
 
@@ -54,7 +70,7 @@ brew install zstd
 python3 work/deploy.py
 ```
 
-把生成的 `work/build/Agent用量.app` 拖到「应用程序」并打开，在「数据来源」选择要统计的本机记录。已有 libzstd 时可以用 `ZSTD_LIBRARY` 指定其路径。
+把生成的 `work/build/Agent用量.app` 拖到「应用程序」并打开，在「数据来源」查看采集结果或添加自定义记录目录。已有 libzstd 时可以用 `ZSTD_LIBRARY` 指定其路径。
 
 **Mac 与 iPhone 一起用**，先在自己的 Apple 开发者团队中配置 App Group 与 iCloud Documents 容器，然后用同一组标识构建两端。将下面的示例前缀替换为自己的标识。
 
@@ -75,13 +91,17 @@ open work/phone/AgentUsagePhone.xcodeproj
 
 ```sh
 python3 work/verify.py
+python3 work/verify_source_discovery.py
+python3 work/verify_local_usage.py
+python3 work/verify_native_paths.py
+python3 work/verify_retained_usage.py
 python3 work/verify_accounts.py
 python3 work/verify_codex_activity.py
 python3 work/verify_codex_desktop_usage.py
 python3 work/verify_work_coverage.py
 ```
 
-以上检查使用临时生成的数据。海报计算也可独立验证。
+以上检查使用临时生成的数据。`verify_source_discovery.py` 检查跨月更换订阅和 30 天窗口滚动。`verify_retained_usage.py` 检查数据库移除、日报更新和完整导出修正后的历史累计。海报计算也可独立验证。
 
 ```sh
 swiftc -D POSTER_MATH_TEST work/phone/SharePosterData.swift work/verify_share_poster.swift -o /tmp/tokenatlas-verify-poster

@@ -180,6 +180,32 @@ import Foundation
         precondition(projection.days.last?.sources[1].models.reduce(0) { $0 + $1.tokens } == 8)
         precondition(projection.days.last?.sources[1].models.map(\.name).contains("未标注") == true)
         precondition(projection.leaderboardRank == 7 && projection.quotaStyle == "bars")
+        func meter(_ provider: String) -> Balance {
+            Balance(id:provider + "/quota", provider:provider, title:provider.capitalized, value:50,
+                    unit:"%", observed:995, limit:100, reset:1_400, note:"", accounts:nil)
+        }
+        let independent = Snapshot(updated:1_000, reportAt:nil, remaining:0, issues:[],
+                                   codexAvailable:false, antiLive:false, antiAvailable:false,
+                                   leaderboardRank:nil, leaderboardDay:nil, balances:[meter("gemini"),meter("claude")],
+                                   extraDays:["claude":[day:["claude-sonnet-4-20250514":80]],
+                                              "gemini":[day:["gemini-2.5-flash":25]]], models:nil, days:[:])
+        let fresh = PhoneSnapshot(source:independent, style:.bars, tiers:[:], order:QuotaOrder())
+        precondition(fresh.fullHistory == true && fresh.lifetime == 105)
+        precondition(fresh.days.last?.sources.map(\.name) == ["Claude","Gemini"])
+        precondition(fresh.mix(scope:"all",provider:"claude").total == 80)
+        precondition(fresh.liveQuotas(at:date).map(\.provider) == ["claude","gemini"])
+        #if POSTER_PHONE_FIXTURES
+        let macReport = PosterReport(snapshot:independent)
+        let phoneReport = PosterReport(snapshot:fresh)
+        precondition(macReport.overview == phoneReport.overview && macReport.sources == phoneReport.sources)
+        precondition(phoneReport.overview.volumeLeader?.model == "Claude Sonnet 4 20250514")
+        #endif
+        let reordered = PhoneSnapshot(source:independent, style:.bars, tiers:[:], order:QuotaOrder(ids:["gemini/quota","claude/quota"]))
+        precondition(reordered.liveQuotas(at:date).map(\.provider) == ["gemini","claude"])
+        let sessions = [UsageSession(id:"same-id",origin:"import",provider:"gemini",title:nil,tokens:25),
+                        UsageSession(id:"same-id",origin:"import",provider:"claude",title:nil,tokens:80)]
+        precondition(sessions.map(\.source) == ["Gemini","Claude"] && Set(sessions.map(\.identity)).count == 2)
+        precondition(UsageSession(id:"native-id",origin:"cli",provider:"anti",title:nil,tokens:25).source == "Anti-Gravity CLI")
         let payload = try String(decoding: JSONEncoder().encode(projection), as: UTF8.self)
         precondition(!payload.contains("private-"))
         print("Verified bounded deadlines, cancellations, retention, duplicate/stale deliveries, hourly & manual publication, corruption recovery, concurrent writes, account expiry, projection totals and privacy.")

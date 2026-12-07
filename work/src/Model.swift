@@ -18,6 +18,20 @@ enum Calendar8 {
     static let iso = formatter("yyyy-MM-dd"), hm = formatter("HH:mm"), md = formatter("MM.dd")
     static func day(_ date: Date, _ offset: Int = 0) -> Date { clock.date(byAdding: .day, value: offset, to: clock.startOfDay(for: date))! }
     static func key(_ date: Date) -> String { iso.string(from: date) }
+    static func validDay(_ key: String, through today: String) -> Bool {
+        guard key.utf8.count == 10, key <= today else { return false }
+        let fields = key.utf8.split(separator: 45)
+        guard fields.count == 3, fields[0].count == 4, fields[1].count == 2, fields[2].count == 2,
+              fields.allSatisfy({ $0.allSatisfy { (48...57).contains($0) } }) else { return false }
+        let numbers = fields.map { $0.reduce(0) { $0 * 10 + Int($1 - 48) } }
+        let year = numbers[0], month = numbers[1], day = numbers[2]
+        guard year > 0, (1...12).contains(month), day > 0 else { return false }
+        switch month {
+        case 2: return day <= 28 || (day == 29 && year.isMultiple(of: 4) && (!year.isMultiple(of: 100) || year.isMultiple(of: 400)))
+        case 4, 6, 9, 11: return day <= 30
+        default: return day <= 31
+        }
+    }
     static func weekStart(_ date: Date) -> Date { day(date, -((clock.component(.weekday, from: date)+5)%7)) }
 }
 // A snapshot is replaced as a unit by the collector. Keep its display projections in
@@ -29,6 +43,16 @@ final class SnapshotProjections {
     private var cumulative: [PlatformID?: TokenMix]?
     private var allTime: Int64?
     private var selectedShares: (key: String, data: ShareData)?
+    private var activity: (day: String, rows: [SourceActivity])?
+
+    func sourceActivity(on day: String, build: () -> [SourceActivity]) -> [SourceActivity] {
+        lock.withLock {
+            if let activity, activity.day == day { return activity.rows }
+            let rows = build()
+            activity = (day, rows)
+            return rows
+        }
+    }
 
     func shares(on key: String, build: () -> ShareData) -> ShareData {
         if let hit = lock.withLock({ selectedShares }), hit.key == key { return hit.data }
@@ -149,13 +173,64 @@ private final class SnapshotReader {
     }
 }
 
+struct SourceDiscovery: Codable {
+    let paths: [String]
+    let hasUsage: Bool
+    let hasBalance: Bool
+}
+
+struct SourceActivity: Identifiable, Equatable {
+    enum Group: Int, CaseIterable {
+        case recent, historical, unconfirmed
+
+        var title: String {
+            switch self {
+            case .recent: return "近30天使用过"
+            case .historical: return "历史使用过"
+            case .unconfirmed: return "已检测到，暂无使用记录"
+            }
+        }
+    }
+
+    let provider: PlatformID
+    var group: Group = .unconfirmed
+    var lastUsedDay: String?
+    var recentTokens: Int64 = 0
+    var totalTokens: Int64 = 0
+    var id: PlatformID { provider }
+
+    static func precedes(_ lhs: Self, _ rhs: Self) -> Bool {
+        if lhs.group != rhs.group { return lhs.group.rawValue < rhs.group.rawValue }
+        if lhs.lastUsedDay != rhs.lastUsedDay { return (lhs.lastUsedDay ?? "") > (rhs.lastUsedDay ?? "") }
+        let a = lhs.group == .recent ? lhs.recentTokens : lhs.totalTokens
+        let b = rhs.group == .recent ? rhs.recentTokens : rhs.totalTokens
+        return a == b ? lhs.provider.rawValue < rhs.provider.rawValue : a > b
+    }
+}
+
+struct SourceMetrics: Codable {
+    let cursorActiveDates: [String]?
+    let cursorCostUSD: [String:Double]?
+
+    init(from decoder: Decoder) throws {
+        // Older adapters could attach arbitrary extra metrics; a malformed optional
+        // Cursor field must never prevent the main token snapshot from loading.
+        let fields = try? decoder.container(keyedBy: CodingKeys.self)
+        cursorActiveDates = try? fields?.decode([String].self, forKey: .cursorActiveDates)
+        cursorCostUSD = try? fields?.decode([String:Double].self, forKey: .cursorCostUSD)
+    }
+}
+
 struct Snapshot: Codable {
     let updated: Double, reportAt: Double?, remaining: Int, issues: [String]
     let codexAvailable: Bool, antiLive: Bool, antiAvailable: Bool
     let leaderboardRank:Int?
     let leaderboardDay:String?
     var adapterIssues: [String]? = nil
-    var codexUnmeteredActivity: [String: Double]? = nil
+    var sourceDiscovery: [String: SourceDiscovery]? = nil { didSet { projections = SnapshotProjections() } }
+    var sourceMetrics: SourceMetrics? = nil { didSet { projections = SnapshotProjections() } }
+    var lastActivityDays: [String: String]? = nil { didSet { projections = SnapshotProjections() } }
+    var codexUnmeteredActivity: [String: Double]? = nil { didSet { projections = SnapshotProjections() } }
     var workActivityWithoutTokens: [String: Double]? = nil
     let balances:[Balance]?
     let extraDays:[String:[String:[String:Int64]]]?
@@ -165,18 +240,70 @@ struct Snapshot: Codable {
         didSet { projections = SnapshotProjections() }
     }
     var quotaTracks: [String:[QuotaTrack]]? = nil
-    var expiredBalances: [Balance]? = nil
+    var expiredBalances: [Balance]? = nil { didSet { projections = SnapshotProjections() } }
     var sessionRanks: SessionRanks? = nil
     var projections = SnapshotProjections()
 
     private enum CodingKeys: String, CodingKey {
         case updated, reportAt, remaining, issues, codexAvailable, antiLive, antiAvailable
-        case leaderboardRank, leaderboardDay, adapterIssues, balances, extraDays, models, days
+        case leaderboardRank, leaderboardDay, adapterIssues, sourceDiscovery, sourceMetrics, lastActivityDays, balances, extraDays, models, days
         case tokenParts, quotaTracks, expiredBalances, sessionRanks, codexUnmeteredActivity, workActivityWithoutTokens
     }
 
     var recordedDays: [String] {
         Set(days.keys).union((extraDays ?? [:]).values.flatMap { $0.keys }).sorted()
+    }
+
+    func sourceActivity(asOf date: Date) -> [SourceActivity] {
+        let today = Calendar8.key(date)
+        return projections.sourceActivity(on: today) {
+            let first = Calendar8.key(Calendar8.day(date, -29))
+            var rows: [PlatformID: SourceActivity] = [:]
+            var validDays: [String: Bool] = [:]
+            func valid(_ day: String) -> Bool {
+                if let result = validDays[day] { return result }
+                let result = Calendar8.validDay(day, through: today)
+                validDays[day] = result
+                return result
+            }
+            func observe(_ provider: PlatformID, on day: String, tokens: Int64 = 0) {
+                guard valid(day) else { return }
+                var row = rows[provider] ?? SourceActivity(provider: provider)
+                if day > (row.lastUsedDay ?? "") {
+                    row.lastUsedDay = day
+                    row.group = day >= first ? .recent : .historical
+                }
+                row.totalTokens += tokens
+                if day >= first { row.recentTokens += tokens }
+                rows[provider] = row
+            }
+            // Locations, account records and billing evidence establish detection only.
+            var detected = Set(sourceDiscovery?.keys.compactMap(PlatformID.init(rawValue:)) ?? [])
+            detected.formUnion(((balances ?? []) + (expiredBalances ?? [])).compactMap { PlatformID(rawValue: $0.provider) })
+            if reportAt != nil { detected.insert(.anti) }
+            if sourceMetrics?.cursorCostUSD?.isEmpty == false { detected.insert(.cursor) }
+            for provider in detected { rows[provider] = SourceActivity(provider: provider) }
+
+            for (day, counts) in days where counts.count == 2 {
+                if counts[0] > 0 { observe(.codex, on: day, tokens: counts[0]) }
+                if counts[1] > 0 { observe(.anti, on: day, tokens: counts[1]) }
+            }
+            for (id, dates) in extraDays ?? [:] {
+                guard let provider = PlatformID(rawValue: id), provider != .codex, provider != .anti else { continue }
+                for (day, models) in dates {
+                    let tokens = models.values.reduce(0, +)
+                    if tokens > 0 { observe(provider, on: day, tokens: tokens) }
+                }
+            }
+            for (id, day) in lastActivityDays ?? [:] {
+                if let provider = PlatformID(rawValue: id) { observe(provider, on: day) }
+            }
+            // Legacy sources supply local event dates too. The Work cloud catalog can
+            // change from another device, so its timestamps cannot date local usage.
+            for day in sourceMetrics?.cursorActiveDates ?? [] { observe(.cursor, on: day) }
+            for (day, timestamp) in codexUnmeteredActivity ?? [:] where timestamp > 0 { observe(.codex, on: day) }
+            return rows.values.sorted(by: SourceActivity.precedes)
+        }
     }
 
     private func mixAmount(_ source: PlatformID, key: String) -> Int64 {
@@ -206,9 +333,35 @@ struct Snapshot: Codable {
         }
     }
 
+    private func rankedSources(_ amounts: [PlatformID: Int64]) -> [PlatformID] {
+        amounts.sorted { lhs, rhs in
+            lhs.value == rhs.value ? lhs.key.rawValue < rhs.key.rawValue : lhs.value > rhs.value
+        }.map(\.key)
+    }
+
     var lifetimeSources: [PlatformID] {
-        let totals = cumulativeMixes
-        return PlatformID.allCases.filter { totals[$0] != nil }
+        let mixes = cumulativeMixes
+        return rankedSources(PlatformID.allCases.reduce(into: [:]) { totals, provider in
+            if let mix = mixes[provider] { totals[provider] = mix.total }
+        })
+    }
+
+    var detectedSources: [PlatformID] {
+        var found = Set(sourceDiscovery?.keys.compactMap(PlatformID.init(rawValue:)) ?? [])
+        let used = lifetimeSources
+        found.formUnion(used)
+        found.formUnion(((balances ?? []) + (expiredBalances ?? [])).compactMap { PlatformID(rawValue: $0.provider) })
+        if sourceMetrics?.cursorActiveDates?.isEmpty == false || sourceMetrics?.cursorCostUSD?.isEmpty == false { found.insert(.cursor) }
+        if reportAt != nil { found.insert(.anti) }
+        if codexUnmeteredActivity?.isEmpty == false || workActivityWithoutTokens?.isEmpty == false { found.insert(.codex) }
+        return used + found.subtracting(used).sorted { $0.rawValue < $1.rawValue }
+    }
+
+    func balancesByUsage(_ items: [Balance]) -> [Balance] {
+        let order = Dictionary(uniqueKeysWithValues: lifetimeSources.enumerated().map { ($0.element.rawValue, $0.offset) })
+        return items.sorted {
+            (order[$0.provider] ?? Int.max, $0.provider, $0.id) < (order[$1.provider] ?? Int.max, $1.provider, $1.id)
+        }
     }
 
     func tokenMix(day: Date?, provider: PlatformID?) -> TokenMix {
@@ -255,7 +408,10 @@ struct Snapshot: Codable {
     }
     func sources(on day: Date) -> [PlatformID] {
         let key = Calendar8.key(day)
-        return PlatformID.allCases.filter { amount($0, on: key) > 0 }
+        return rankedSources(PlatformID.allCases.reduce(into: [:]) { totals, provider in
+            let count = amount(provider, on: key)
+            if count > 0 { totals[provider] = count }
+        })
     }
     func total(on key: String) -> Int64 {
         let parts = days[key] ?? []
@@ -271,8 +427,29 @@ struct Snapshot: Codable {
             }
         }
     }
+    var coverageIssues: [String] {
+        // Earlier collectors advertised both providers as mandatory, including a second
+        // Anti-Gravity client. Specific read failures and retry notices still apply.
+        issues.filter { $0 != "Codex 数据源不可用" && $0 != "Anti-Gravity 实时来源未全部就绪" }
+    }
+
+    var relevantAdapterIssues: [String] {
+        let listed = adapterIssues ?? []
+        guard sourceDiscovery == nil, !listed.isEmpty else { return listed }
+        let found = Set(detectedSources)
+        return listed.filter { issue in
+            if issue.hasPrefix("Codex 额度 · ") { return found.contains(.codex) }
+            if issue.hasPrefix("Antigravity 额度 · ") { return found.contains(.anti) }
+            return true
+        }
+    }
+
     func partial(_ d: Date) -> Bool {
-        remaining > 0 || !issues.isEmpty || !codexAvailable || !antiAvailable || unmeteredCodexTime(on: d) != nil || unmeteredWorkTime(on: d) != nil || (!antiLive && Calendar8.key(d) >= Calendar8.key(Date(timeIntervalSince1970:reportAt ?? 0)))
+        if remaining > 0 || !coverageIssues.isEmpty || unmeteredCodexTime(on: d) != nil || unmeteredWorkTime(on: d) != nil { return true }
+        // Legacy antiLive required *both* App and CLI. Only the newer contract can
+        // distinguish report-only coverage from a working single client.
+        guard sourceDiscovery != nil, !antiLive, let cutoff = reportAt else { return false }
+        return Calendar8.key(d) >= Calendar8.key(Date(timeIntervalSince1970: cutoff))
     }
 
     func unmeteredCodexTime(on day: Date) -> Date? {
@@ -304,7 +481,8 @@ enum Ink {
     static let warm = levels[4]
 }
 
-enum PlatformID:String,Codable,CaseIterable { case codex,anti,devin,cursor,deepseek,claude,gemini,openai,grok,kimi,qwen
+enum PlatformID:String,Codable,CaseIterable,Identifiable { case codex,anti,devin,cursor,deepseek,claude,gemini,openai,grok,kimi,qwen
+    var id: String { rawValue }
     var tint:Color {
         switch self {
         case .codex: return Color(red:0.43,green:0.70,blue:1)
@@ -320,7 +498,7 @@ enum PlatformID:String,Codable,CaseIterable { case codex,anti,devin,cursor,deeps
         case .qwen: return Color(red:0.63,green:0.58,blue:0.94)
         }
     }
-    var name:String {switch self {case .codex:return "Codex";case .anti:return "Anti-Gravity";case .gemini:return "Gemini App";case .deepseek:return "DeepSeek";case .openai:return "OpenAI API";default:return rawValue.capitalized}}
+    var name:String {switch self {case .codex:return "Codex";case .anti:return "Anti-Gravity";case .gemini:return "Gemini";case .deepseek:return "DeepSeek";case .openai:return "OpenAI API";default:return rawValue.capitalized}}
     var index:Int {self == .codex ? 0 : 1}
 }
 struct ModelAmount: Identifiable {
@@ -350,7 +528,7 @@ extension Snapshot {
         guard !parts.isEmpty else {return raw}
         // Anti-Gravity supplies its generation model ID. Some distinct IDs include effort in the name.
         if platform != .anti, ["gemini","claude"].contains(parts[0]), let last=parts.last, ["xhigh","high","medium","low"].contains(last) { parts.removeLast() }
-        if parts.first=="claude" && parts.count>=4 && Int(parts[2]) != nil && Int(parts[3]) != nil {
+        if parts.first=="claude" && parts.count>=4 && parts[2...3].allSatisfy({ (1...2).contains($0.count) && Int($0) != nil }) {
             parts[2]+="."+parts[3];parts.remove(at:3)
         }
         return parts.map { part in

@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as folder:
     cli_dir = home / '.local/bin'
     cli_dir.mkdir(parents=True)
     for name in ('agy', 'codex'):
-        (cli_dir / name).touch()
+        (cli_dir / name).touch(mode=0o755)
     roots = [(name, home / name) for name in ('codex', 'app', 'cli')]
     for _, path in roots:
         path.mkdir()

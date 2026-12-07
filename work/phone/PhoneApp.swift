@@ -503,8 +503,8 @@ private struct PhoneCompanionView: View {
                         }
                     }
                 }
-                if !(active + history).contains(where: { $0.provider == "gemini" }) {
-                    LabeledContent("Gemini App", value:"独立额度尚无读数").foregroundStyle(.secondary)
+                if active.isEmpty && history.isEmpty {
+                    Text("暂无额度读数").foregroundStyle(.secondary)
                 }
             }
         }
@@ -557,9 +557,7 @@ private struct PhoneCompanionView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(model)
-                                if state.day.isEmpty {
-                                    Text(PhoneFormat.tokens(value) + " Token").font(.caption).foregroundStyle(.secondary)
-                                }
+                                Text(PhoneFormat.tokens(value) + " Token").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer(); Text(PhoneFormat.share(value, of: source.tokens)).monospacedDigit()
                         }

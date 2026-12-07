@@ -685,7 +685,8 @@ enum PhoneSync {
 
 #if os(macOS)
 extension PhoneSnapshot {
-    init(source: Snapshot, style: QuotaStyle, tiers: [Int: AccountTier] = AccountTiers.read()) {
+    init(source: Snapshot, style: QuotaStyle, tiers: [Int: AccountTier] = AccountTiers.read(),
+         order: QuotaOrder = QuotaOrder.read()) {
         let date = Date(timeIntervalSince1970: source.updated)
         let recent = (-27...0).map { Calendar8.key(Calendar8.day(date, $0)) }
         let dates = Set(recent).union(source.recordedDays).sorted().compactMap { Calendar8.iso.date(from:$0) }
@@ -722,7 +723,8 @@ extension PhoneSnapshot {
                              reset: live.reset, accounts: accounts, primaryWindow:live.primaryWindow,
                              tracks:source.quotaTracks?[live.id])
         }
-        let quotas = (source.balances ?? []).compactMap { $0.current(at:date) }.map(export)
+        let active = (source.balances ?? []).compactMap { $0.current(at:date) }
+        let quotas = order.arranged(source.balancesByUsage(active)).map(export)
         let gaps = Set((source.codexUnmeteredActivity ?? [:]).keys).union((source.workActivityWithoutTokens ?? [:]).keys)
         self.init(updated: source.updated, lifetime: source.lifetime, quotaStyle: style.rawValue, quotas: quotas,
                   days: days, leaderboardRank: source.leaderboardRank, leaderboardDay: source.leaderboardDay,

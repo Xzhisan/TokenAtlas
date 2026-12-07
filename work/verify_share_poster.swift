@@ -27,7 +27,7 @@ import Foundation
         precondition(report.selectedModels.first == PosterItem(label:"GPT 6.2 Sol", tokens:70))
         precondition(report.sources.first == PosterItem(label:"Codex", tokens:500))
         let stats = report.overview
-        precondition(stats.codexTokens == 500 && stats.identifiedModelCount == 2)
+        precondition(stats.identifiedModelCount == 2)
         precondition(stats.volumeLeader == PosterModelRecord(model:"GPT 6.2 Sol", tokens:350, days:5))
         precondition(stats.frequencyLeader == stats.volumeLeader && stats.modelRanking[0] == stats.volumeLeader)
         precondition(stats.modelPeak == PosterModelPeak(model:"GPT 6.2 Sol", day:"2026-11-30", tokens:70))
@@ -53,6 +53,22 @@ import Foundation
         func call(_ name: String, _ amount: Int64, provider: String = "codex") -> PosterSourceInput {
             PosterSourceInput(provider:provider, total:amount, models:[PosterItem(label:name, tokens:amount)], parts:nil)
         }
+        let claude = call("claude-sonnet-4-20250514", 80, provider:"claude")
+        let gemini = call("gemini-2.5-flash", 25, provider:"gemini")
+        let importedOnly = PosterReport(updated:updated, lifetime:155, records:[
+            "2026-12-06":[gemini], "2026-12-07":[gemini], "2026-12-08":[claude, gemini]
+        ], fullHistory:true, unmeteredDays:[])
+        precondition(importedOnly.historyComplete && importedOnly.coveredTotal == 155 && importedOnly.currentStreak == 3)
+        precondition(importedOnly.sources == [PosterItem(label:"Claude", tokens:80), PosterItem(label:"Gemini", tokens:75)])
+        precondition(importedOnly.overview.volumeLeader == PosterModelRecord(model:"Claude Sonnet 4 20250514", tokens:80, days:1))
+        precondition(importedOnly.overview.frequencyLeader == PosterModelRecord(model:"Gemini 2.5 Flash", tokens:75, days:3))
+        precondition(importedOnly.overview.modelPeak == PosterModelPeak(model:"Claude Sonnet 4 20250514", day:"2026-12-08", tokens:80))
+        let providerOnly = PosterReport(updated:updated, lifetime:90, records:[
+            "2026-12-08":[call("Gemini", 30, provider:"gemini"), call("Claude", 30, provider:"claude"),
+                          call("claude-sonnet-4-20250631", 30, provider:"claude")]
+        ], fullHistory:true, unmeteredDays:[])
+        precondition(providerOnly.overview.volumeLeader == nil && providerOnly.overview.identifiedModelCount == 0)
+        precondition(providerOnly.models.allSatisfy { !PosterReport.isSpecificModel($0.label) })
         let duplicateModel = ["2026-12-01":[call("GPT 6.2 Sol",600_000),call("gpt-6.2-sol",600_000,provider:"openai")],
                               "2026-12-02":[call("GPT 6.2 Sol",5),call("Codex Auto Review",12_000_000)],
                               "2026-12-07":[call("GPT Auto",15_000_000),call("private-deployment",20_000_000)],
